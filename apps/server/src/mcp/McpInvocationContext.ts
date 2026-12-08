@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import type { McpToolExposureMode } from "@t3tools/provider-core/server/mcpSession";
 import { formatThreadLink, hostedThreadLink } from "@t3tools/shared/threadLinks";
+import { isOrchestratorThreadId } from "../retivow/orchestratorVisibility.ts";
 
 const ALL_MCP_CAPABILITIES = [
   "preview",
@@ -257,6 +258,16 @@ export const hiddenWhileFeedbackOff = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.agentFeedback !== undefined && scope.agentFeedback !== "off";
+};
+
+/** `McpSchema.EnabledWhen` for retivow's orchestrator tools: its own thread and outside clients. */
+export const onlyForHiddenOrchestrator = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope !== undefined &&
+    (scope.thread === undefined || isOrchestratorThreadId(scope.thread.threadId))
+  );
 };
 
 /** `McpSchema.EnabledWhen` for workflow event types: outside clients only, while Workflows is on. */

@@ -135,6 +135,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
+import * as HiddenOrchestrator from "./retivow/HiddenOrchestrator.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -1249,6 +1250,14 @@ export const subscribeOrchestrationV2Thread = Effect.fn("ws.orchestrationV2.subs
   },
 );
 
+const orchestratorVisibilityOrEmpty = Effect.serviceOption(
+  HiddenOrchestrator.HiddenOrchestrator,
+).pipe(
+  Effect.map((service): HiddenOrchestrator.OrchestratorVisibility =>
+    Option.isSome(service) ? service.value.visibility : new Map(),
+  ),
+);
+
 export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subscribeShell")(
   function* (input: {
     readonly afterSequence?: number;
@@ -1264,6 +1273,8 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
     const projects = yield* ProjectStore.ProjectStoreV2;
     const projectService = yield* ProjectService.ProjectService;
     const projectEnrichment = yield* ProjectEnrichmentService.ProjectEnrichmentService;
+    // retivow: the hidden orchestrator has no row on clients until it surfaces.
+    const orchestratorVisibility = yield* orchestratorVisibilityOrEmpty;
     let subagentThreadIds = new Set<string>();
     const filterSubagentTranscript = (stored: ApplicationStoredEvent) =>
       shouldPublishShellApplicationEvent(stored, subagentThreadIds);
@@ -1305,6 +1316,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       return {
         snapshot: {
           ...forSubscriber.snapshot,
+          threads: HiddenOrchestrator.withoutHiddenOrchestrator(
+            forSubscriber.snapshot.threads,
+            orchestratorVisibility,
+          ),
           projects: enriched.projects,
         } as OrchestrationV2ShellSnapshot,
         resolvedRepositoryIdentityRoots: enriched.resolvedRepositoryIdentityRoots,
@@ -1369,7 +1384,10 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
               batchedShells === null
                 ? yield* threadManagement.getThreadShell(threadId)
                 : (batchedShells.get(threadId) ?? null);
-            return shellStreamItemFromThreadShell({ stored, shell });
+            return HiddenOrchestrator.hideOrchestratorShellItem(
+              shellStreamItemFromThreadShell({ stored, shell }),
+              orchestratorVisibility,
+            );
           }),
         { concurrency: 8 },
       );
@@ -2323,6 +2341,12 @@ export const layerWsRpc = (
               threadManagement.readShellSnapshot({ location: "active", threadIds }),
             latestSequence: applicationEvents.latestApplicationSequence,
           }).pipe(
+            Effect.flatMap((page) =>
+              Effect.map(orchestratorVisibilityOrEmpty, (visibility) => ({
+                ...page,
+                threads: HiddenOrchestrator.withoutHiddenOrchestrator(page.threads, visibility),
+              })),
+            ),
             Effect.mapError(
               (cause) =>
                 new OrchestrationV2GetShellSnapshotError({

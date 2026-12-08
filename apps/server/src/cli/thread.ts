@@ -299,7 +299,9 @@ export const withThreadTools = Effect.fn("cli.thread.withThreadTools")(function*
   );
 });
 
-const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (argument: string) {
+export const readMessageArgument = Effect.fn("cli.thread.readMessage")(function* (
+  argument: string,
+) {
   const text =
     argument === "-"
       ? yield* Stdio.Stdio.pipe(
