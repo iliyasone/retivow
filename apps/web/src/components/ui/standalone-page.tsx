@@ -21,6 +21,7 @@ export function StandalonePageHeader({
   return (
     <>
       <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+        {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
         <span className="flex items-baseline gap-1.5" role="img" aria-label="Retivow">
           {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
           <span className="text-lg font-bold tracking-[-0.025em] text-foreground">Retivow</span>

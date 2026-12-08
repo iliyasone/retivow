@@ -133,7 +133,7 @@ jobs:
     runs-on: ${{ inputs.runner }}
     # Windows waits for the Linux CLI archive inside its own budget (see
     # "Wait for Linux CLI archive"), so it gets that wait on top of the usual 30.
-    timeout-minutes: ${{ inputs.platform == 'win' && 70 || 30 }}
+    timeout-minutes: ${{ inputs.platform == 'win' && 90 || 45 }}
     outputs:
       windows_signed: ${{ steps.build_desktop.outputs.windows_signed }}
     env:
@@ -1041,7 +1041,7 @@ jobs:
           function Get-Signer($path) {
             try { [Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($path).Subject } catch { 'none' }
           }
-          $publisher = Get-Signer (Get-ChildItem -LiteralPath $app -Filter 'T3 Code*.exe').FullName
+          $publisher = Get-Signer (Get-ChildItem -LiteralPath $app -Filter 'Retivow*.exe').FullName
           $bad = @($files | ForEach-Object {
             $signature = Get-AuthenticodeSignature -LiteralPath $_.FullName
             $signer = Get-Signer $_.FullName

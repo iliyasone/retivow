@@ -1,14 +1,6 @@
 /**
- * The hidden orchestrator (retivow).
- *
- * One persistent thread that watches the others from the background. Clients never see it while it
- * is hidden: the shell stream and snapshots leave it out, so an unmodified T3 Code client has no row
- * for it. When it has something to tell the user it surfaces: it appends one message, becomes an
- * Active thread anchored now (the top of the Active list), and the shell stream sends it as a normal
- * thread update. Settling it, or `hide`, makes it disappear again.
- *
- * Hidden is server state (`retivow_hidden_orchestrator`), not a thread field: a run on the thread
- * clears the thread's settled override, so that override alone cannot keep it out of view.
+ * Hidden orchestrator thread (retivow): filtered from clients while hidden,
+ * surfaced with one message on top of Active when needed, and hidden again on settle or hide.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off - ids for server-authored events.
 import * as NodeCrypto from "node:crypto";
@@ -49,7 +41,7 @@ import {
   setCurrentOrchestratorVisibility,
 } from "./orchestratorVisibility.ts";
 
-export const ORCHESTRATOR_DEFAULT_TITLE = "Orchestrator";
+const ORCHESTRATOR_DEFAULT_TITLE = "Orchestrator";
 const EVENT_PREFIX = "retivow:orchestrator";
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "interrupted", "cancelled"]);
 
@@ -74,14 +66,9 @@ export type HiddenOrchestratorStatus = typeof HiddenOrchestratorStatus.Type;
 
 export {
   hideOrchestratorShellItem,
-  isHiddenOrchestratorShell,
-  isOrchestratorThreadId,
   type OrchestratorVisibility,
   withoutHiddenOrchestrator,
 } from "./orchestratorVisibility.ts";
-
-// ---------------------------------------------------------------------------------------------
-// Service
 
 export class HiddenOrchestrator extends Context.Service<
   HiddenOrchestrator,
@@ -124,16 +111,14 @@ export function parseOrchestratorModel(value: string | undefined): ModelSelectio
 }
 
 /** The note a background check hands the orchestrator; it decides whether to surface. */
-export function watchBrief(
-  threads: ReadonlyArray<{ readonly id: string; readonly title: string }>,
-) {
+function watchBrief(threads: ReadonlyArray<{ readonly id: string; readonly title: string }>) {
   const list = threads.map((thread) => `- ${thread.title} (${thread.id})`).join("\n");
   return [
     "[retivow background check] These threads just finished a turn:",
     list,
     "",
     "You are the hidden orchestrator. The user does not see this thread. Read the threads above with the T3 tools (t3_thread_read and friends) and compare them with the rest of the active work.",
-    "Only if something needs the user — a conflict between threads, a requirement one of them missed, a thing a thread is not saying — call `retivow_orchestrator_speak` with one short message.",
+    "Only if something needs the user (a conflict between threads, a requirement one of them missed, a thing a thread is not saying), call `retivow_orchestrator_speak` with one short message.",
     "Otherwise end your turn without a message and call `retivow_orchestrator_hide`.",
   ].join("\n");
 }
@@ -145,7 +130,7 @@ export interface HiddenOrchestratorOptions {
   readonly model: ModelSelection | null;
 }
 
-export const optionsFromEnv = (
+const optionsFromEnv = (
   env: Readonly<Record<string, string | undefined>>,
 ): HiddenOrchestratorOptions => ({
   watch: env.RETIVOW_ORCHESTRATOR_WATCH === "1" || env.RETIVOW_ORCHESTRATOR_WATCH === "true",
@@ -303,7 +288,7 @@ export const make = Effect.fn("HiddenOrchestrator.make")(function* (
     function* (input) {
       const text = input.message.trim();
       if (!text) return yield* new HiddenOrchestratorError({ reason: "the message is empty" });
-      const { threadId } = yield* ensure({ ...(input.title ? { title: input.title } : {}) });
+      const { threadId } = yield* ensure(input.title ? { title: input.title } : {});
       const shell = yield* threads
         .getThreadShell(threadId)
         .pipe(Effect.mapError(fail("read the orchestrator thread")));
@@ -475,8 +460,4 @@ export const make = Effect.fn("HiddenOrchestrator.make")(function* (
   return HiddenOrchestrator.of({ visibility, status, ensure, speak, hide });
 });
 
-export const layer = Layer.effect(
-  HiddenOrchestrator,
-  // oxlint-disable-next-line t3code/no-global-process-runtime -- Read once at startup, like other server env switches.
-  make(optionsFromEnv(process.env)),
-);
+export const layer = Layer.effect(HiddenOrchestrator, make(optionsFromEnv(process.env)));
