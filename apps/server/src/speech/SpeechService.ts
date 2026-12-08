@@ -9,7 +9,7 @@ import {
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { speechPcm16ToFloat32 } from "@t3tools/shared/speech";
+import { cloudSpeechLanguages, speechPcm16ToFloat32 } from "@t3tools/shared/speech";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -222,7 +222,7 @@ const CHATGPT_MODEL_ENTRY: EnvironmentSpeechModel = {
   description:
     "Transcribed by ChatGPT's own dictation with the ChatGPT account this server is configured with.",
   size: 0,
-  languages: [],
+  languages: cloudSpeechLanguages.languages,
   accuracy: 0,
   speed: 0,
   recommended: true,
@@ -250,6 +250,7 @@ export const chatGptStatus = (
   supportsBufferedStreaming: true,
   supportsModelLinking: false,
   supportsTranslation: false,
+  languages: cloudSpeechLanguages.languages,
   supportsLanguageDetection: true,
   acceleration: settings.speechAcceleration,
   benchmarkTier: "accelerated",
@@ -1152,14 +1153,16 @@ const make = Effect.gen(function* () {
     models: readModels,
     prepareModel,
     unloadModel: Effect.fn("SpeechService.unloadModel")(() =>
-      exclusive(
-        "model unload",
-        requireSupported.pipe(
-          Effect.andThen(attempt("model unload", unloadModel)),
-          Effect.uninterruptible,
-        ),
-        () => false,
-      ),
+      cloudEngine !== undefined
+        ? Effect.void
+        : exclusive(
+            "model unload",
+            requireSupported.pipe(
+              Effect.andThen(attempt("model unload", unloadModel)),
+              Effect.uninterruptible,
+            ),
+            () => false,
+          ),
     ),
     transcribe,
     startStream: Effect.fn("SpeechService.startStream")(function* (
