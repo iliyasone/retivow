@@ -6,12 +6,17 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 
 const languageNamesByLocale = new Map<string, Intl.DisplayNames>();
 export function languageLabel(code: string, locale = "en"): string {
+  if (!code) return "";
   let languageNames = languageNamesByLocale.get(locale);
   if (!languageNames) {
     languageNames = new Intl.DisplayNames([locale], { type: "language" });
     languageNamesByLocale.set(locale, languageNames);
   }
-  return languageNames.of(code) ?? code;
+  try {
+    return languageNames.of(code) ?? code;
+  } catch {
+    return code;
+  }
 }
 
 export function compareLanguageLabels(left: string, right: string, locale: string): number {

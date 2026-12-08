@@ -1,8 +1,8 @@
 # retivow
 
-retivow is a server-only fork of [T3 Code](https://github.com/pingdotgg/t3code). It changes only
-`apps/server`. Its wire protocol is the same as T3 Code v0.1.14, so unmodified T3 Code desktop, web
-and mobile clients connect to it as to any T3 Code server.
+retivow is a fork of [T3 Code](https://github.com/pingdotgg/t3code) focused on server-side
+extensions (plus Retivow branding in `apps/web`). Its wire protocol is the same as T3 Code v0.1.14,
+so unmodified T3 Code desktop, web and mobile clients connect to it as to any T3 Code server.
 
 retivow is not affiliated with or endorsed by the T3 Code team. T3 Code's name and logo belong to
 their owners (see [TRADEMARK.md](TRADEMARK.md)).

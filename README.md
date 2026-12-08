@@ -1,6 +1,7 @@
 > [!NOTE]
-> **This is retivow**, a server-only fork of T3 Code. It stays wire-compatible with unmodified
-> T3 Code v0.1.14 clients and adds two server features:
+> **This is retivow**, a fork of T3 Code focused on server-side extensions (with Retivow branding in
+> the web UI). It stays wire-compatible with unmodified T3 Code v0.1.14 clients and adds two server
+> features:
 >
 > - **Hidden orchestrator**: a background thread that clients do not see until it has something to
 >   say. Then it shows at the top of the thread list with one message, and it hides again when you
