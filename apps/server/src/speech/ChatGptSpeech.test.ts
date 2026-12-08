@@ -259,21 +259,33 @@ describe("SpeechService with ChatGPT dictation", () => {
     const { transport } = fakeTransport();
     return Effect.gen(function* () {
       const speech = yield* SpeechService.SpeechService;
-      expect(yield* speech.status).toMatchObject({
+      const status = yield* speech.status;
+      expect(status).toMatchObject({
         supported: true,
         state: "ready",
         modelId: ChatGptSpeech.CHATGPT_SPEECH_MODEL_ID,
         supportsStreaming: true,
         supportsBufferedStreaming: true,
       });
+      if (status.supported) {
+        expect(status.languages?.length).toBeGreaterThan(1);
+        expect(status.languages).toContain("ru");
+        expect(status.languages).toContain("en");
+      }
       const { models } = yield* speech.models(false);
       expect(models[0]).toMatchObject({
         id: ChatGptSpeech.CHATGPT_SPEECH_MODEL_ID,
         active: true,
         state: "installed",
       });
+      const displayNames = new Intl.DisplayNames(["en"], { type: "language" });
+      expect(models[0]!.languages.length).toBeGreaterThan(1);
+      for (const code of models[0]!.languages) {
+        expect(displayNames.of(code)).toBeTruthy();
+      }
       expect(models.slice(1).every((model) => !model.active)).toBe(true);
       yield* speech.prepareModel;
+      yield* speech.unloadModel();
     }).pipe(Effect.provide(speechLayer(ChatGptSpeech.layerTest({ token }, transport))));
   });
 
