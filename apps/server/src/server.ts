@@ -57,7 +57,7 @@ import * as PullRequestHttp from "./pullRequest/http.ts";
 import * as SpeechModelStore from "./speech/SpeechModelStore.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
-import * as ChatGptSpeech from "./speech/ChatGptSpeech.ts";
+import * as ExternalSpeech from "./speech/ExternalSpeech.ts";
 import * as HiddenOrchestrator from "./retivow/HiddenOrchestrator.ts";
 import { speechHttpApiLayer } from "./speech/http.ts";
 import { speechStreamRouteLayer } from "./speech/stream.ts";
@@ -1012,7 +1012,7 @@ const layerMakeRoutes = Layer.mergeAll(
     SpeechService.layer.pipe(
       Layer.provide(layerServerSettings),
       Layer.provide(SpeechModelStore.layer),
-      Layer.provide(ChatGptSpeech.layer),
+      Layer.provide(ExternalSpeech.layer),
     ),
   ),
   Layer.provide(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
