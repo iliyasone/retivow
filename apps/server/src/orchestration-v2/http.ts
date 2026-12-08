@@ -9,6 +9,7 @@ import { dedupeHistoryPageBodies } from "@t3tools/shared/orchestrationV2DedupedB
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -40,6 +41,7 @@ import {
 } from "./threadHistoryPaging.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
+import * as HiddenOrchestrator from "../retivow/HiddenOrchestrator.ts";
 import {
   loadShellUnlessResumable,
   loadSubscriberShellSnapshot,
@@ -115,8 +117,17 @@ export const layer = HttpApiBuilder.group(
           options,
         });
         const projects = yield* enrichProjectShells(snapshot.projects);
+        // retivow: the hidden orchestrator has no row on clients until it surfaces.
+        const orchestrator = yield* Effect.serviceOption(HiddenOrchestrator.HiddenOrchestrator);
+        const threads = Option.isSome(orchestrator)
+          ? HiddenOrchestrator.withoutHiddenOrchestrator(
+              snapshot.threads,
+              orchestrator.value.visibility,
+            )
+          : snapshot.threads;
         return {
           ...snapshot,
+          threads,
           projects,
           projectIdentities: projectIdentitiesDigest(projects),
           ...(options.compactShell ? { compactShell: true as const } : {}),
