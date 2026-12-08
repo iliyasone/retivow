@@ -4,6 +4,7 @@ import { foldSearchText } from "@t3tools/shared/path";
 const languageNames = new Map<string, Intl.DisplayNames>();
 
 export function speechLanguageLabel(code: string, locale: string): string {
+  if (!code) return "";
   // Hermes builds without Intl.DisplayNames fall back to the code.
   if (typeof Intl.DisplayNames !== "function") return code.toUpperCase();
   let names = languageNames.get(locale);
@@ -11,7 +12,11 @@ export function speechLanguageLabel(code: string, locale: string): string {
     names = new Intl.DisplayNames([locale], { type: "language" });
     languageNames.set(locale, names);
   }
-  return names.of(code) ?? code.toUpperCase();
+  try {
+    return names.of(code) ?? code.toUpperCase();
+  } catch {
+    return code;
+  }
 }
 
 export function speechModelMatchesSearch(
