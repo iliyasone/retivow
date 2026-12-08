@@ -87,6 +87,8 @@ import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
+import { RetivowOrchestratorToolkit } from "./toolkits/retivow/tools.ts";
+import * as RetivowOrchestratorHandlers from "./toolkits/retivow/handlers.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
 import * as HomeWidgetHandlers from "./toolkits/homeWidgets/handlers.ts";
@@ -1667,6 +1669,11 @@ export const layerProjectRegistration = servedToolkitRegistration(
   ProjectHandlers.layer,
 );
 
+const layerRetivowOrchestratorToolkit = toolkitRegistration(
+  RetivowOrchestratorToolkit,
+  RetivowOrchestratorHandlers.layer,
+);
+
 // Reports may name any tool this server advertises, read when a report arrives.
 const layerFeedbackToolkit = servedToolkitRegistration(
   FeedbackToolkit,
@@ -1756,6 +1763,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerRetivowOrchestratorToolkit,
 );
 
 const enabledWhenFallbackClient = {

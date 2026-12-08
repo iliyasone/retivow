@@ -1,3 +1,16 @@
+> [!NOTE]
+> **This is retivow**, a server-only fork of T3 Code. It stays wire-compatible with unmodified
+> T3 Code v0.1.14 clients and adds two server features:
+>
+> - **Hidden orchestrator**: a background thread that clients do not see until it has something to
+>   say. Then it shows at the top of the thread list with one message, and it hides again when you
+>   settle it.
+> - **ChatGPT dictation**: voice input transcribed by ChatGPT's own dictation (live stream, with a
+>   file fallback), configured with a ChatGPT account token. No local speech model is needed.
+>
+> Setup, configuration and tests: [RETIVOW.md](RETIVOW.md). retivow is not affiliated with the
+> T3 Code team. The rest of this README is upstream's.
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
