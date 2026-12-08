@@ -101,11 +101,6 @@ T3 Code server.
    `T3CODE_HOME=~/.retivow node apps/server/dist/bin.mjs pair --ttl 24h`
 3. In the T3 Code app, add a remote environment with the server's URL and the pairing code.
 
-When opened through Retivow's own web UI, any reachable `full-access` linked environments
-configured on the server are automatically paired into the browser once (using standard
-`peerLink.pairClient` one-time credentials), so a freshly paired browser sees all linked machines
-without typing extra pairing codes.
-
 ## Tests
 
 ```sh
