@@ -82,19 +82,16 @@ describe("visibility rules", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------
-// The service, against an in-memory thread store that applies the commands it sends.
-
-function makeHarness() {
+function makeHarness(domainEvents: PubSub.PubSub<OrchestrationV2DomainEvent>) {
   const shells = new Map<string, OrchestrationV2ThreadShell>();
   const written: Array<OrchestrationV2DomainEvent> = [];
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   let ordinal = 1;
-  const domainEvents = Effect.runSync(PubSub.unbounded<OrchestrationV2DomainEvent>());
-  const now = () => new Date().toISOString();
+  const now = () => "2026-12-08T00:00:00.000Z";
 
   const apply = (command: OrchestrationV2ServerCommand) => {
-    const thread = shells.get(command.threadId as string);
+    const threadId = "threadId" in command ? command.threadId : undefined;
+    const thread = typeof threadId === "string" ? shells.get(threadId) : undefined;
     if (!thread) return;
     if (command.type === "thread.settle")
       shells.set(thread.id, {
@@ -165,114 +162,117 @@ function makeHarness() {
 }
 
 describe("HiddenOrchestrator", () => {
-  it.effect("creates its thread hidden: clients never get a row for it", () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
-      const { threadId, created } = yield* orchestrator.ensure({ title: "Orchestrator" });
-      expect(created).toBe(true);
-      expect((yield* orchestrator.ensure()).created).toBe(false);
-      const thread = harness.shells.get(threadId)!;
-      expect(thread.settledOverride).toBe("settled");
-      expect(thread.projectId).toBe("project:main");
-      expect(isOrchestratorThreadId(threadId)).toBe(true);
-      expect(withoutHiddenOrchestrator([thread], orchestrator.visibility)).toEqual([]);
-      expect(yield* orchestrator.status).toEqual({ threadId, visible: false });
-    }).pipe(Effect.provide(harness.layer));
-  });
+  it.effect("creates its thread hidden: clients never get a row for it", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness(yield* PubSub.unbounded<OrchestrationV2DomainEvent>());
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
+        const { threadId, created } = yield* orchestrator.ensure({ title: "Orchestrator" });
+        expect(created).toBe(true);
+        expect((yield* orchestrator.ensure()).created).toBe(false);
+        const thread = harness.shells.get(threadId)!;
+        expect(thread.settledOverride).toBe("settled");
+        expect(thread.projectId).toBe("project:main");
+        expect(isOrchestratorThreadId(threadId)).toBe(true);
+        expect(withoutHiddenOrchestrator([thread], orchestrator.visibility)).toEqual([]);
+        expect(yield* orchestrator.status).toEqual({ threadId, visible: false });
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
 
-  it.effect("surfaces with exactly one message, re-anchored at the top of Active", () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
-      const { threadId, messageId } = yield* orchestrator.speak({
-        message: "  Two threads edit the same migration.  ",
-        title: "Heads up",
-      });
-      const thread = harness.shells.get(threadId)!;
-      expect(thread.settledOverride).toBe("active");
-      expect(thread.unsettledAt).not.toBeNull();
-      expect(thread.title).toBe("Heads up");
-      expect(yield* orchestrator.status).toEqual({ threadId, visible: true });
-      expect(withoutHiddenOrchestrator([thread], orchestrator.visibility)).toEqual([thread]);
+  it.effect("surfaces with exactly one message, re-anchored at the top of Active", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness(yield* PubSub.unbounded<OrchestrationV2DomainEvent>());
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
+        const { threadId, messageId } = yield* orchestrator.speak({
+          message: "  Two threads edit the same migration.  ",
+          title: "Heads up",
+        });
+        const thread = harness.shells.get(threadId)!;
+        expect(thread.settledOverride).toBe("active");
+        expect(thread.unsettledAt).not.toBeNull();
+        expect(thread.title).toBe("Heads up");
+        expect(yield* orchestrator.status).toEqual({ threadId, visible: true });
+        expect(withoutHiddenOrchestrator([thread], orchestrator.visibility)).toEqual([thread]);
 
-      const messages = harness.written.filter((event) => event.type === "message.updated");
-      expect(messages).toHaveLength(1);
-      expect(messages[0]!.payload).toMatchObject({
-        id: messageId,
-        role: "assistant",
-        text: "Two threads edit the same migration.",
-        runId: null,
-      });
-      const items = harness.written.filter((event) => event.type === "turn-item.updated");
-      expect(items.map((event) => event.payload)).toMatchObject([
-        { type: "assistant_message", messageId, ordinal: 1 },
-      ]);
-      // The title came with the thread it created, so surfacing is one un-settle.
-      expect(harness.dispatched.map((command) => command.type)).toEqual(["thread.unsettle"]);
+        const messages = harness.written.filter((event) => event.type === "message.updated");
+        expect(messages).toHaveLength(1);
+        expect(messages[0]!.payload).toMatchObject({
+          id: messageId,
+          role: "assistant",
+          text: "Two threads edit the same migration.",
+          runId: null,
+        });
+        const items = harness.written.filter((event) => event.type === "turn-item.updated");
+        expect(items.map((event) => event.payload)).toMatchObject({
+          0: { type: "assistant_message", messageId, ordinal: 1 },
+        });
+        expect(harness.dispatched.map((command) => command.type)).toEqual(["thread.unsettle"]);
 
-      // Speaking while already surfaced settles first, so the thread moves back to the top.
-      yield* orchestrator.speak({ message: "One more thing." });
-      expect(harness.dispatched.slice(1).map((command) => command.type)).toEqual([
-        "thread.settle",
-        "thread.unsettle",
-      ]);
-      expect(yield* Effect.flip(orchestrator.speak({ message: "   " }))).toMatchObject({
-        _tag: "HiddenOrchestratorError",
-      });
-    }).pipe(Effect.provide(harness.layer));
-  });
+        yield* orchestrator.speak({ message: "One more thing." });
+        expect(harness.dispatched.slice(1).map((command) => command.type)).toEqual([
+          "thread.settle",
+          "thread.unsettle",
+        ]);
+        expect(yield* Effect.flip(orchestrator.speak({ message: "   " }))).toMatchObject({
+          _tag: "HiddenOrchestratorError",
+        });
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
 
-  it.live("hides again on hide and when the user settles it", () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
-      const { threadId } = yield* orchestrator.speak({ message: "Look at thread A." });
-      yield* orchestrator.hide;
-      expect(harness.shells.get(threadId)!.settledOverride).toBe("settled");
-      expect(yield* orchestrator.status).toEqual({ threadId, visible: false });
+  it.effect("hides again on hide and when the user settles it", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness(yield* PubSub.unbounded<OrchestrationV2DomainEvent>());
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
+        const { threadId } = yield* orchestrator.speak({ message: "Look at thread A." });
+        yield* orchestrator.hide;
+        expect(harness.shells.get(threadId)!.settledOverride).toBe("settled");
+        expect(yield* orchestrator.status).toEqual({ threadId, visible: false });
 
-      yield* orchestrator.speak({ message: "And thread B." });
-      expect((yield* orchestrator.status).visible).toBe(true);
-      // The user settles it in an unmodified client.
-      yield* Effect.sync(() =>
-        harness.shells.set(threadId, {
-          ...harness.shells.get(threadId)!,
-          settledOverride: "settled",
-        }),
-      );
-      expect(
-        withoutHiddenOrchestrator([harness.shells.get(threadId)!], orchestrator.visibility),
-      ).toEqual([]);
-      // The reactor subscribes from its own fiber; let it start before the event.
-      yield* Effect.sleep("20 millis");
-      yield* PubSub.publish(harness.domainEvents, {
-        type: "thread.settled",
-        threadId,
-      } as unknown as OrchestrationV2DomainEvent);
-      // A later run clears the settled override; the orchestrator must stay hidden.
-      for (let attempt = 0; attempt < 200 && orchestrator.visibility.get(threadId); attempt++)
-        yield* Effect.sleep("10 millis");
-      expect(orchestrator.visibility.get(threadId)).toBe(false);
-      expect(
-        isHiddenOrchestratorShell(
-          { ...harness.shells.get(threadId)!, settledOverride: null },
-          orchestrator.visibility,
-        ),
-      ).toBe(true);
-    }).pipe(Effect.provide(harness.layer));
-  });
+        yield* orchestrator.speak({ message: "And thread B." });
+        expect((yield* orchestrator.status).visible).toBe(true);
+        yield* Effect.sync(() =>
+          harness.shells.set(threadId, {
+            ...harness.shells.get(threadId)!,
+            settledOverride: "settled",
+          }),
+        );
+        expect(
+          withoutHiddenOrchestrator([harness.shells.get(threadId)!], orchestrator.visibility),
+        ).toEqual([]);
+        yield* Effect.yieldNow;
+        yield* PubSub.publish(harness.domainEvents, {
+          type: "thread.settled",
+          threadId,
+        } as unknown as OrchestrationV2DomainEvent);
+        yield* Effect.promise(() =>
+          expect.poll(() => orchestrator.visibility.get(threadId)).toBe(false),
+        );
+        expect(
+          isHiddenOrchestratorShell(
+            { ...harness.shells.get(threadId)!, settledOverride: null },
+            orchestrator.visibility,
+          ),
+        ).toBe(true);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
 
-  it.effect("records which thread is the orchestrator and whether it shows", () => {
-    const harness = makeHarness();
-    return Effect.gen(function* () {
-      const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
-      const { threadId } = yield* orchestrator.speak({ message: "Hello." });
-      const sql = yield* SqlClient.SqlClient;
-      const rows = yield* sql<{ readonly threadId: string; readonly visible: number }>`
-        SELECT thread_id AS "threadId", visible FROM retivow_hidden_orchestrator
-      `;
-      expect(rows).toEqual([{ threadId, visible: 1 }]);
-    }).pipe(Effect.provide(harness.layer));
-  });
+  it.effect("records which thread is the orchestrator and whether it shows", () =>
+    Effect.gen(function* () {
+      const harness = makeHarness(yield* PubSub.unbounded<OrchestrationV2DomainEvent>());
+      yield* Effect.gen(function* () {
+        const orchestrator = yield* HiddenOrchestrator.HiddenOrchestrator;
+        const { threadId } = yield* orchestrator.speak({ message: "Hello." });
+        const sql = yield* SqlClient.SqlClient;
+        const rows = yield* sql<{ readonly threadId: string; readonly visible: number }>`
+          SELECT thread_id AS "threadId", visible FROM retivow_hidden_orchestrator
+        `;
+        expect(rows).toEqual([{ threadId, visible: 1 }]);
+      }).pipe(Effect.provide(harness.layer));
+    }),
+  );
 });

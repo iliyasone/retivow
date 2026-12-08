@@ -1,13 +1,13 @@
 > [!NOTE]
-> **This is retivow**, a fork of T3 Code focused on server-side extensions (with Retivow branding in
-> the web UI). It stays wire-compatible with unmodified T3 Code v0.1.14 clients and adds two server
-> features:
+> **This is retivow**, a fork of T3 Code with its own nightly/stable releases and two server
+> extensions:
 >
 > - **Hidden orchestrator**: a background thread that clients do not see until it has something to
 >   say. Then it shows at the top of the thread list with one message, and it hides again when you
 >   settle it.
-> - **ChatGPT dictation**: voice input transcribed by ChatGPT's own dictation (live stream, with a
->   file fallback), configured with a ChatGPT account token. No local speech model is needed.
+> - **External speech provider**: voice input forwarded to any OpenAI-compatible transcription
+>   endpoint (such as a Ciao speech server or self-hosted Whisper), configured via environment
+>   variables. No local speech model is needed.
 >
 > Setup, configuration and tests: [RETIVOW.md](RETIVOW.md). retivow is not affiliated with the
 > T3 Code team. The rest of this README is upstream's.
