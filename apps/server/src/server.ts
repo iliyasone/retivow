@@ -64,7 +64,7 @@ import * as MathSpeech from "./speech/MathSpeech.ts";
 import * as SpeechAligner from "./speech/SpeechAligner.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
-import * as ChatGptSpeech from "./speech/ChatGptSpeech.ts";
+import * as ExternalSpeech from "./speech/ExternalSpeech.ts";
 import * as HiddenOrchestrator from "./retivow/HiddenOrchestrator.ts";
 import { speechHttpApiLayer } from "./speech/http.ts";
 import * as OpenRouterSignIn from "./speech/OpenRouterSignIn.ts";
@@ -1041,7 +1041,7 @@ const layerMakeRoutes = Layer.mergeAll(
           SpeechService.layer.pipe(
             Layer.provide(layerServerSettings),
             Layer.provide(SpeechCleanupTagger.layer),
-            Layer.provide(ChatGptSpeech.layer),
+            Layer.provide(ExternalSpeech.layer),
           ),
           SpeechAligner.layer.pipe(Layer.provideMerge(LocalSpeechSynthesis.layer)),
           MathSpeech.layer,

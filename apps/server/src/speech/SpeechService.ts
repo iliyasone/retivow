@@ -45,7 +45,7 @@ import { nativeSpeechLanguage } from "./nativeLanguage.ts";
 import { SILERO_VAD } from "./silero.ts";
 import { isSpeechPlatformSupported } from "./platform.ts";
 import * as SpeechModelStore from "./SpeechModelStore.ts";
-import * as ChatGptSpeech from "./ChatGptSpeech.ts";
+import * as ExternalSpeech from "./ExternalSpeech.ts";
 
 const PREPARED_MODEL_IDLE_MS = 5 * 60_000;
 
@@ -216,11 +216,10 @@ const localModelEntry = (definition: SpeechModel, includeBenchmarks: boolean) =>
   supportsTranslation: definition.supportsTranslation,
 });
 
-const CHATGPT_MODEL_ENTRY: EnvironmentSpeechModel = {
-  id: ChatGptSpeech.CHATGPT_SPEECH_MODEL_ID,
-  name: ChatGptSpeech.CHATGPT_SPEECH_MODEL_NAME,
-  description:
-    "Transcribed by ChatGPT's own dictation with the ChatGPT account this server is configured with.",
+const externalModelEntry = (name: string): EnvironmentSpeechModel => ({
+  id: ExternalSpeech.EXTERNAL_SPEECH_MODEL_ID,
+  name,
+  description: "Transcribed by the external speech provider configured on this server.",
   size: 0,
   languages: cloudSpeechLanguages.languages,
   accuracy: 0,
@@ -231,10 +230,10 @@ const CHATGPT_MODEL_ENTRY: EnvironmentSpeechModel = {
   supportsTranslation: false,
   active: true,
   state: "installed",
-};
+});
 
-/** What clients see while ChatGPT dictation is the engine: always ready, streaming, no model to load. */
-export const chatGptStatus = (
+const externalSpeechStatus = (
+  name: string,
   settings: {
     readonly speechAcceleration: SpeechAcceleration;
     readonly speechModelUnloadTimeout: SpeechModelUnloadTimeout;
@@ -243,8 +242,8 @@ export const chatGptStatus = (
 ): EnvironmentSpeechStatus => ({
   supported: true,
   state: activeTranscriptions > 0 ? "transcribing" : "ready",
-  modelId: ChatGptSpeech.CHATGPT_SPEECH_MODEL_ID,
-  model: ChatGptSpeech.CHATGPT_SPEECH_MODEL_NAME,
+  modelId: ExternalSpeech.EXTERNAL_SPEECH_MODEL_ID,
+  model: name,
   size: 0,
   supportsStreaming: true,
   supportsBufferedStreaming: true,
@@ -269,11 +268,12 @@ const make = Effect.gen(function* () {
   const clock = yield* Clock.Clock;
   const now = () => clock.currentTimeMillisUnsafe();
   const libc = platform === "linux" ? yield* HostProcess.LinuxLibc : undefined;
-  // retivow: a configured ChatGPT account is this server's speech engine, on any platform.
-  const chatgpt = Option.getOrUndefined(yield* Effect.serviceOption(ChatGptSpeech.ChatGptSpeech));
-  const cloudEngine = chatgpt?.configured === true ? chatgpt : undefined;
+  const external = Option.getOrUndefined(
+    yield* Effect.serviceOption(ExternalSpeech.ExternalSpeech),
+  );
+  const externalEngine = external?.configured === true ? external : undefined;
   const unsupportedReason =
-    cloudEngine !== undefined || isSpeechPlatformSupported(platform, architecture, libc)
+    externalEngine !== undefined || isSpeechPlatformSupported(platform, architecture, libc)
       ? null
       : `voice transcription is not available on ${platform}-${architecture}`;
 
@@ -582,7 +582,9 @@ const make = Effect.gen(function* () {
     settings: SettingsSnapshot,
   ): Effect.fn.Return<EnvironmentSpeechStatus> {
     if (unsupportedReason) return { supported: false, reason: unsupportedReason };
-    if (cloudEngine !== undefined) return chatGptStatus(settings, activeTranscriptions);
+    if (externalEngine !== undefined) {
+      return externalSpeechStatus(externalEngine.name, settings, activeTranscriptions);
+    }
     const definition = selectedModel(settings);
     const ready = yield* store.isReady(definition);
     const gpuDevices = yield* discoverGpuDevices.pipe(Effect.orElseSucceed(() => []));
@@ -622,7 +624,7 @@ const make = Effect.gen(function* () {
     settings: SettingsSnapshot,
     includeBenchmarks: boolean,
   ): Effect.fn.Return<SpeechModels> {
-    if (cloudEngine !== undefined) {
+    if (externalEngine !== undefined) {
       const local = yield* Effect.forEach(SPEECH_MODELS, (definition) =>
         store.isReady(definition).pipe(
           Effect.map((ready): EnvironmentSpeechModel => ({
@@ -632,7 +634,7 @@ const make = Effect.gen(function* () {
           })),
         ),
       );
-      return { models: [CHATGPT_MODEL_ENTRY, ...local] };
+      return { models: [externalModelEntry(externalEngine.name), ...local] };
     }
     const selected = selectedModel(settings);
     const models = yield* Effect.forEach(
@@ -713,7 +715,7 @@ const make = Effect.gen(function* () {
   // Prewarm: loads the selected model and Silero when installed. It holds no busy slot, so a
   // recording that starts meanwhile joins the same load instead of failing or loading twice.
   const prepareModel = Effect.gen(function* () {
-    if (cloudEngine !== undefined) return;
+    if (externalEngine !== undefined) return;
     // Selection invalidates the old load before it saves the new model id.
     if (activeOperation) return yield* new SpeechBusyError({ operation: "model preparation" });
     const { signal } = lifetime;
@@ -774,13 +776,13 @@ const make = Effect.gen(function* () {
 
   const transcribe: SpeechService["Service"]["transcribe"] = Effect.fn("SpeechService.transcribe")(
     function* (pcmBytes, options) {
-      if (cloudEngine !== undefined) {
+      if (externalEngine !== undefined) {
         yield* Effect.try({
           try: () => decodeSpeechPcm(pcmBytes),
           catch: (cause) => speechError("transcription", cause),
         });
         activeTranscriptions += 1;
-        return yield* cloudEngine.transcribe(pcmBytes, options).pipe(
+        return yield* externalEngine.transcribe(pcmBytes, options).pipe(
           Effect.mapError(
             (cause) => new SpeechOperationError({ operation: "transcription", cause }),
           ),
@@ -901,8 +903,8 @@ const make = Effect.gen(function* () {
   );
 
   // Stream setup shares the public startStream span.
-  const openChatGptStream = Effect.fnUntraced(function* (
-    engine: ChatGptSpeech.ChatGptSpeech["Service"],
+  const openExternalStream = Effect.fnUntraced(function* (
+    engine: ExternalSpeech.ExternalSpeech["Service"],
     options: SpeechTranscriptionOptions,
   ) {
     const operation = "streaming transcription";
@@ -923,7 +925,7 @@ const make = Effect.gen(function* () {
     );
     let byteLength = 0;
     let finished = false;
-    const chatGptStream: SpeechStream = {
+    const externalStream: SpeechStream = {
       feed: (bytes: Uint8Array) =>
         Effect.try({
           try: () => {
@@ -950,7 +952,7 @@ const make = Effect.gen(function* () {
         catch: (cause) => speechError(operation, cause),
       }),
     };
-    return chatGptStream;
+    return externalStream;
   });
 
   const openStream = Effect.fnUntraced(function* (
@@ -959,7 +961,7 @@ const make = Effect.gen(function* () {
   ) {
     const operation = "streaming transcription";
     yield* requireSupported;
-    if (cloudEngine !== undefined) return yield* openChatGptStream(cloudEngine, options);
+    if (externalEngine !== undefined) return yield* openExternalStream(externalEngine, options);
     const released = Promise.withResolvers<void>();
     // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Stream cancellation must abort native work independently of the caller fiber.
     const controller = new AbortController();
@@ -1153,7 +1155,7 @@ const make = Effect.gen(function* () {
     models: readModels,
     prepareModel,
     unloadModel: Effect.fn("SpeechService.unloadModel")(() =>
-      cloudEngine !== undefined
+      externalEngine !== undefined
         ? Effect.void
         : exclusive(
             "model unload",
@@ -1184,7 +1186,7 @@ const make = Effect.gen(function* () {
       return { ...(yield* modelsEffect), cancelled };
     }),
     selectModel: Effect.fn("SpeechService.selectModel")((modelId) =>
-      (cloudEngine !== undefined && modelId === ChatGptSpeech.CHATGPT_SPEECH_MODEL_ID
+      (externalEngine !== undefined && modelId === ExternalSpeech.EXTERNAL_SPEECH_MODEL_ID
         ? Effect.void
         : exclusive(
             "model selection",
