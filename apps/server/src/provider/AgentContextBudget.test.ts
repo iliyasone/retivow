@@ -374,7 +374,9 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
                 const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
                 return (
                   enabledWhen !== McpInvocationContext.hiddenFromThreads &&
-                  enabledWhen !== McpInvocationContext.linkedCallersOnly
+                  enabledWhen !== McpInvocationContext.linkedCallersOnly &&
+                  // retivow: only the hidden orchestrator's own thread is offered these.
+                  enabledWhen !== McpInvocationContext.onlyForHiddenOrchestrator
                 );
               })
               .map(({ tool }) => ({

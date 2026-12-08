@@ -70,6 +70,8 @@ import * as MathSpeech from "./speech/MathSpeech.ts";
 import * as SpeechAligner from "./speech/SpeechAligner.ts";
 import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
+import * as ChatGptSpeech from "./speech/ChatGptSpeech.ts";
+import * as HiddenOrchestrator from "./retivow/HiddenOrchestrator.ts";
 import { speechHttpApiLayer } from "./speech/http.ts";
 import * as OpenRouterSignIn from "./speech/OpenRouterSignIn.ts";
 import { speechStreamRouteLayer } from "./speech/stream.ts";
@@ -1133,6 +1135,7 @@ const layerMakeRoutes = Layer.mergeAll(
           SpeechService.layer.pipe(
             Layer.provide(layerServerSettings),
             Layer.provide(SpeechCleanupTagger.layer),
+            Layer.provide(ChatGptSpeech.layer),
           ),
           SpeechAligner.layer.pipe(Layer.provideMerge(LocalSpeechSynthesis.layer)),
           MathSpeech.layer,
@@ -1143,6 +1146,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     OpenRouterSignIn.layer.pipe(
       Layer.provideMerge(CloudSpeech.layer.pipe(Layer.provide(SecretResolver.layer))),
+    ),
+  ),
+  // retivow: one hidden orchestrator for the shell stream, HTTP snapshots and /mcp.
+  Layer.provide(
+    HiddenOrchestrator.layer.pipe(
+      Layer.provide(Layer.mergeAll(RuntimeLayer.layerEventSink, ProjectionStoreV2.layer)),
     ),
   ),
   Layer.provide(layerServerSettings),

@@ -25,6 +25,7 @@ import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
 import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
+import type { orchestratorCommand } from "./cli/orchestrator.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
 import type { projectCommand } from "./cli/project.ts";
@@ -132,6 +133,7 @@ type LoadedCliSubcommand =
   | typeof browserCommand
   | typeof projectCommand
   | typeof threadCommand
+  | typeof orchestratorCommand
   | typeof feedbackCommand
   | typeof usageCommand
   | typeof workflowCommand
@@ -239,6 +241,11 @@ function makeSubcommandEntries(
       name: "usage",
       description: "Read usage and subscription limits as JSON from the running local server.",
       load: () => import("./cli/usage.ts").then((m) => m.usageCommand),
+    },
+    {
+      name: "orchestrator",
+      description: "Surface or hide the hidden orchestrator on the running server.",
+      load: () => import("./cli/orchestrator.ts").then((m) => m.orchestratorCommand),
     },
     {
       name: "feedback",
