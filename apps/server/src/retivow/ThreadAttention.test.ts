@@ -153,7 +153,7 @@ it.effect("auto-foregrounds backgrounded threads on run completion and blocking 
       yield* Effect.yieldNow;
       expect((yield* attention.getEntry(threadId))?.state).toBe("background");
 
-      // Internal dynamic_tool_call request must not pop out of Background.
+      // Internal dynamic_tool_call and nonblocking message-response requests must not pop out of Background.
       yield* PubSub.publish(eventsPubSub, {
         id: EventId.make("evt-dynamic-tool"),
         type: "runtime-request.updated",
@@ -164,6 +164,20 @@ it.effect("auto-foregrounds backgrounded threads on run completion and blocking 
           nodeId: NodeId.make("node-1"),
           kind: "dynamic_tool_call",
           status: "pending",
+          responseCapability: { type: "live" },
+        },
+      } as unknown as OrchestrationV2DomainEvent);
+      yield* PubSub.publish(eventsPubSub, {
+        id: EventId.make("evt-nonblocking-input"),
+        type: "runtime-request.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: RuntimeRequestId.make("req-msg"),
+          nodeId: NodeId.make("node-1"),
+          kind: "user_input",
+          status: "pending",
+          responseCapability: { type: "message" },
         },
       } as unknown as OrchestrationV2DomainEvent);
       yield* Effect.yieldNow;
@@ -188,6 +202,7 @@ it.effect("auto-foregrounds backgrounded threads on run completion and blocking 
           nodeId: NodeId.make("node-1"),
           kind: "user_input",
           status: "pending",
+          responseCapability: { type: "live" },
         },
       } as unknown as OrchestrationV2DomainEvent);
       yield* Fiber.join(waitForUserInputFg);

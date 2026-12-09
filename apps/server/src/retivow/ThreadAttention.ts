@@ -34,7 +34,8 @@ export function autoForegroundReason(event: OrchestrationV2DomainEvent): string 
     event.type === "runtime-request.updated" &&
     event.payload.status === "pending" &&
     event.payload.kind !== "dynamic_tool_call" &&
-    event.payload.kind !== "auth_refresh"
+    event.payload.kind !== "auth_refresh" &&
+    event.payload.responseCapability.type !== "message"
   ) {
     return `request:${event.payload.kind}`;
   }
