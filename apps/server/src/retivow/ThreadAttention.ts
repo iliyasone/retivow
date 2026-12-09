@@ -1,9 +1,12 @@
 /**
  * Per-thread attention state (retivow): threads stay in Active unless explicitly
  * moved into Background by their agent (`retivow_background`) or the user.
+ * Backgrounded threads return to Active automatically when a run finishes or
+ * waits on a blocking user request.
  */
 import {
   IsoDateTime,
+  type OrchestrationV2DomainEvent,
   RetivowAttentionError,
   type RetivowThreadAttentionActor,
   type RetivowThreadAttentionEntry,
@@ -18,6 +21,37 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+
+const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "interrupted", "cancelled"]);
+
+function autoForegroundReason(event: OrchestrationV2DomainEvent): string | null {
+  if (event.type === "run.updated" && TERMINAL_RUN_STATUSES.has(event.payload.status)) {
+    return `run:${event.payload.status}`;
+  }
+  if (
+    event.type === "runtime-request.updated" &&
+    event.payload.status === "pending" &&
+    event.payload.kind !== "dynamic_tool_call" &&
+    event.payload.kind !== "auth_refresh" &&
+    event.payload.responseCapability.type !== "message"
+  ) {
+    return `request:${event.payload.kind}`;
+  }
+  if (event.type === "turn-item.updated") {
+    if (event.payload.type === "secret_request" && event.payload.secretStatus === "pending") {
+      return "request:secret";
+    }
+    if (event.payload.type === "link_request" && event.payload.linkStatus === "pending") {
+      return "request:link";
+    }
+    if (event.payload.type === "handoff_request" && event.payload.handoffStatus === "pending") {
+      return "request:handoff";
+    }
+  }
+  return null;
+}
 
 interface AttentionRow {
   readonly thread_id: string;
@@ -162,5 +196,47 @@ export const layer = Layer.effect(
       setAttention,
       subscribe,
     });
+  }),
+);
+
+export const layerAutoForeground = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const attention = yield* ThreadAttention;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const onEvent = Effect.fn("ThreadAttention.onEvent")(
+      function* (event: OrchestrationV2DomainEvent) {
+        const reason = autoForegroundReason(event);
+        if (reason === null) return;
+        const current = yield* attention.getEntry(event.threadId);
+        if (current === null || current.state !== "background") return;
+        if (event.type === "run.updated") {
+          const shell = yield* threads
+            .getThreadShell(event.threadId)
+            .pipe(Effect.orElseSucceed(() => null));
+          if (
+            shell !== null &&
+            shell.activeRunId !== null &&
+            shell.activeRunId !== event.payload.id
+          ) {
+            return;
+          }
+        }
+        yield* attention.setAttention({
+          threadId: event.threadId,
+          state: "foreground",
+          updatedBy: "agent",
+          reason,
+        });
+      },
+      Effect.catchCause((cause) =>
+        Effect.logWarning("retivow thread attention auto-foreground failed", { cause }),
+      ),
+    );
+    yield* Stream.runForEach(threads.streamDomainEvents, onEvent).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("retivow thread attention event stream ended", { cause }),
+      ),
+      Effect.forkScoped,
+    );
   }),
 );

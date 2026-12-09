@@ -1392,6 +1392,7 @@ const layerMakeServer = Layer.unwrap(
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
+      ThreadAttention.layerAutoForeground,
     );
 
     return layerServerApplication.pipe(

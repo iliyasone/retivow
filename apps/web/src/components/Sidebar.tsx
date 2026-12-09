@@ -424,6 +424,7 @@ function SidebarSortableContext({
 }
 
 const EMPTY_PROVIDER_ENTRIES: ReadonlyMap<string, SidebarProviderEntry> = new Map();
+const EMPTY_ENVIRONMENT_IDS: readonly EnvironmentId[] = [];
 const EMPTY_THREADS: readonly EnvironmentThreadShell[] = [];
 const EMPTY_DRAFT_IDS: readonly DraftId[] = [];
 
@@ -522,17 +523,18 @@ function useSidebarThreads(input: {
     keepEmptyFolders: keepEmpty,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
-  // Explicit agent/user Background shelf stays active in both inbox and folder (boring) modes.
-  const backgroundShelfEnabled = true;
-  const retainedAttentionEnvironmentIds = Array.from(
-    new Set([
-      ...connectedEnvironmentIds,
-      ...serverConfigs.keys(),
-      ...threads.map((thread) => thread.environmentId),
-    ]),
-  ).sort();
+  const backgroundShelfEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
+  const retainedAttentionEnvironmentIds = backgroundShelfEnabled
+    ? Array.from(
+        new Set([
+          ...connectedEnvironmentIds,
+          ...serverConfigs.keys(),
+          ...threads.map((thread) => thread.environmentId),
+        ]),
+      ).sort()
+    : EMPTY_ENVIRONMENT_IDS;
   const backgroundThreadKeys = useRetivowBackgroundThreadKeys(
-    connectedEnvironmentIds,
+    backgroundShelfEnabled ? connectedEnvironmentIds : EMPTY_ENVIRONMENT_IDS,
     retainedAttentionEnvironmentIds,
   );
   const nowMinute = useNowMinute();
@@ -662,6 +664,7 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    backgroundShelfEnabled,
     threads,
     searchableThreads: [
       ...pinnedThreads,
@@ -1440,6 +1443,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   );
 
   const {
+    backgroundShelfEnabled,
     pinnedThreads,
     draggableThreadKeys,
     activeThreads,
@@ -4141,6 +4145,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           onContextMenu={handleThreadContextMenu}
                           isBackgrounded={section === "working"}
                           onSetBackground={
+                            backgroundShelfEnabled &&
                             (section === "active" || section === "working") &&
                             serverConfigs.has(thread.environmentId)
                               ? attemptSetBackgroundStable

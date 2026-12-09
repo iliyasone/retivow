@@ -541,6 +541,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("usage quota rate limit reset recover continue")],
   },
   {
+    id: "background-shelf",
+    title: msg("Background section"),
+    to: "/settings/general",
+    searchTerms: [msg("background working hide fold running threads attention sidebar shelf")],
+  },
+  {
     id: "boring-sidebar",
     title: msg("Boring sidebar (group by project)"),
     to: "/settings/labs",
