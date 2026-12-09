@@ -20,10 +20,12 @@ shelf. Every thread's agent controls its own attention state and initial title:
     (releasing the user's attention) and optionally renames it.
   - `retivow_attention({ title?, reason? })`: keeps or returns the thread to **Active** (unsettling
     or unsnoozing it if needed) and optionally renames it.
-- **Background section.** Only explicitly backgrounded threads appear under **Background** (unless
-  pinned, snoozed, or settled, which take precedence), and they stay there even after finishing
-  until the agent calls `retivow_attention` or the user brings them back to Active. Both directions
-  are available from sidebar row hover controls.
+- **Background section.** Toggleable in **Settings → General → Background section** (defaults on).
+  Only explicitly backgrounded threads appear under **Background** (unless pinned, snoozed, or
+  settled, which take precedence). Backgrounded threads return to **Active** automatically when
+  their run finishes or opens a blocking user request (approval, question, secret, link, or
+  handoff), or anytime the agent calls `retivow_attention` or the user clicks Bring to Active. Both
+  directions are available from sidebar row hover controls.
 
 State is stored in the `retivow_thread_attention` SQLite table and streamed live over
 `retivow.attention.subscribe`.

@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
+  type RetivowThreadAttentionSnapshot,
   type RetivowThreadAttentionState,
   type ScopedThreadRef,
   WS_METHODS,
@@ -25,20 +26,50 @@ const retivowAttentionSubscription = createEnvironmentRpcSubscriptionAtomFamily(
   },
 );
 
+interface OptimisticAttentionEntry {
+  readonly environmentId: EnvironmentId;
+  readonly state: RetivowThreadAttentionState;
+  readonly baselineSnapshot: RetivowThreadAttentionSnapshot | null;
+  readonly settled: boolean;
+}
+
+const optimisticAttentionAtom = Atom.make<ReadonlyMap<string, OptimisticAttentionEntry>>(new Map());
+
+const readLiveSnapshot = (
+  registry: typeof appAtomRegistry,
+  environmentId: EnvironmentId,
+): RetivowThreadAttentionSnapshot | null =>
+  AsyncResult.getOrElse(
+    registry.get(retivowAttentionSubscription({ environmentId, input: {} })),
+    () => null,
+  );
+
 const retivowAttentionSetCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "retivow:attention:set",
   tag: WS_METHODS.retivowAttentionSet,
   onStart: ({ environmentId, input }, registry) => {
     const key = scopedThreadKey(scopeThreadRef(environmentId, input.threadId));
-    const next = new Map(registry.get(optimisticAttentionAtom));
-    next.set(key, input.state);
+    const baselineSnapshot = readLiveSnapshot(registry, environmentId);
+    const next = new Map<string, OptimisticAttentionEntry>();
+    for (const [existingKey, existing] of registry.get(optimisticAttentionAtom)) {
+      if (
+        existing.settled &&
+        readLiveSnapshot(registry, existing.environmentId) !== existing.baselineSnapshot
+      ) {
+        continue;
+      }
+      next.set(existingKey, existing);
+    }
+    next.set(key, {
+      environmentId,
+      state: input.state,
+      baselineSnapshot,
+      settled: false,
+    });
     registry.set(optimisticAttentionAtom, next);
+    return baselineSnapshot;
   },
 });
-
-const optimisticAttentionAtom = Atom.make<ReadonlyMap<string, RetivowThreadAttentionState>>(
-  new Map(),
-);
 
 // Keeps last known background thread keys per environment across brief reconnects.
 const lastBackgroundKeysByEnvironment = new Map<EnvironmentId, readonly string[]>();
@@ -62,12 +93,12 @@ const backgroundThreadKeysAtom = Atom.family((environmentIdsPairKey: string) =>
     }
 
     const keys = new Set<string>();
-    const liveEnvironments = new Set<EnvironmentId>();
+    const liveSnapshots = new Map<EnvironmentId, RetivowThreadAttentionSnapshot>();
     for (const environmentId of connectedIds) {
       const result = get(retivowAttentionSubscription({ environmentId, input: {} }));
       const snapshot = AsyncResult.getOrElse(result, () => null);
       if (snapshot === null) continue;
-      liveEnvironments.add(environmentId);
+      liveSnapshots.set(environmentId, snapshot);
       const envKeys: string[] = [];
       for (const entry of snapshot.entries) {
         if (entry.state === "background") {
@@ -80,7 +111,7 @@ const backgroundThreadKeysAtom = Atom.family((environmentIdsPairKey: string) =>
     }
 
     for (const environmentId of retainedIds) {
-      if (liveEnvironments.has(environmentId)) continue;
+      if (liveSnapshots.has(environmentId)) continue;
       const cached = lastBackgroundKeysByEnvironment.get(environmentId);
       if (cached === undefined) continue;
       for (const threadKey of cached) {
@@ -89,8 +120,14 @@ const backgroundThreadKeysAtom = Atom.family((environmentIdsPairKey: string) =>
     }
 
     const optimistic = get(optimisticAttentionAtom);
-    for (const [key, state] of optimistic) {
-      if (state === "background") keys.add(key);
+    for (const [key, entry] of optimistic) {
+      if (
+        entry.settled &&
+        (liveSnapshots.get(entry.environmentId) ?? null) !== entry.baselineSnapshot
+      ) {
+        continue;
+      }
+      if (entry.state === "background") keys.add(key);
       else keys.delete(key);
     }
     return keys as ReadonlySet<string>;
@@ -115,21 +152,25 @@ export async function setRetivowThreadAttention(
   reason?: string,
 ) {
   const key = scopedThreadKey(threadRef);
-  try {
-    return await runAtomCommand(appAtomRegistry, retivowAttentionSetCommand, {
-      environmentId: threadRef.environmentId,
-      input: {
-        threadId: threadRef.threadId,
-        state,
-        ...(reason === undefined ? {} : { reason }),
-      },
-    });
-  } finally {
-    const current = appAtomRegistry.get(optimisticAttentionAtom);
-    if (current.get(key) === state) {
-      const cleaned = new Map(current);
-      cleaned.delete(key);
-      appAtomRegistry.set(optimisticAttentionAtom, cleaned);
+  const result = await runAtomCommand(appAtomRegistry, retivowAttentionSetCommand, {
+    environmentId: threadRef.environmentId,
+    input: {
+      threadId: threadRef.threadId,
+      state,
+      ...(reason === undefined ? {} : { reason }),
+    },
+  });
+  const current = appAtomRegistry.get(optimisticAttentionAtom);
+  const entry = current.get(key);
+  if (entry !== undefined && entry.state === state && !entry.settled) {
+    const next = new Map(current);
+    const liveSnapshot = readLiveSnapshot(appAtomRegistry, threadRef.environmentId);
+    if (result._tag === "Success" && liveSnapshot === entry.baselineSnapshot) {
+      next.set(key, { ...entry, settled: true });
+    } else {
+      next.delete(key);
     }
+    appAtomRegistry.set(optimisticAttentionAtom, next);
   }
+  return result;
 }

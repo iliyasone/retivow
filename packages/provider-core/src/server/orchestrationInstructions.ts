@@ -32,7 +32,7 @@ Ordinary coding tasks need no T3 tools.
 
 - On the first turn of a new thread, before doing other work: choose a short 2-word title in the user's language, and decide from the task context whether this thread needs the user's live attention now (foreground) or can run in the background without pulling attention.
 - Call \`retivow_background({ title })\` for background tasks, or \`retivow_attention({ title })\` to stay in Active (foreground).
-- Later in the thread, call \`retivow_background\` whenever you want to release the user's attention (including when finished with nothing that needs the user), and call \`retivow_attention\` whenever you need the user's input, review, or decision.`,
+- Later in the thread, call \`retivow_background\` to move ongoing work into Background, and call \`retivow_attention\` to return to Active early (threads in Background also return to Active automatically when a turn finishes or waits for the user).`,
 ];
 
 export const T3_CODE_ORCHESTRATION_INSTRUCTIONS = `

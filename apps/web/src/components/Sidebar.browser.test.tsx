@@ -49,6 +49,10 @@ import {
   useServerConfigs,
 } from "../state/entities";
 import { useEnvironmentIdentities } from "../state/environments";
+import {
+  setRetivowThreadAttention,
+  useRetivowBackgroundThreadKeys,
+} from "../state/retivowAttention";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1073,5 +1077,97 @@ describe("sidebar thread card layout", () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
+  });
+
+  it("respects the Background section setting and triggers background toggles on click", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    stack.defer(() => {
+      vi.mocked(useRetivowBackgroundThreadKeys).mockReturnValue(new Set());
+      vi.mocked(setRetivowThreadAttention).mockClear();
+    });
+
+    const proj = project("p-bg");
+    const activeThread = makeThreadFixture({
+      id: ThreadId.make("thread-bg-active"),
+      environmentId: proj.environmentId,
+      projectId: proj.id,
+      title: "Active chat",
+      createdAt: "2026-06-20T00:00:00.000Z",
+      updatedAt: "2026-06-20T00:05:00.000Z",
+    });
+    const bgThread = makeThreadFixture({
+      id: ThreadId.make("thread-bg-hidden"),
+      environmentId: proj.environmentId,
+      projectId: proj.id,
+      title: "Hidden chat",
+      createdAt: "2026-06-20T00:00:00.000Z",
+      updatedAt: "2026-06-20T00:04:00.000Z",
+    });
+    const bgKey = scopedThreadKey(scopeThreadRef(bgThread.environmentId, bgThread.id));
+
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([activeThread, bgThread]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+    vi.mocked(useServerConfigs).mockReturnValue(
+      new Map([
+        [
+          proj.environmentId,
+          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+        ],
+      ]),
+    );
+    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+    vi.mocked(useHandleNewThread).mockReturnValue({
+      activeDraftThread: null,
+      activeThread: null,
+      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
+      defaultProjectFallbackReady: true,
+      handleNewThread: vi.fn().mockResolvedValue(null),
+      routeDraftId: null,
+      routeThreadRef: null,
+    });
+    vi.mocked(useRetivowBackgroundThreadKeys).mockImplementation((connected) =>
+      connected.length > 0 ? new Set([bgKey]) : new Set(),
+    );
+
+    // Setting OFF: no Background shelf, both threads stay in Active, no Move to background button.
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
+    {
+      await using screen = await render(
+        <SidebarProvider>
+          <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </div>
+        </SidebarProvider>,
+      );
+      await expect.element(screen.getByText("Active chat")).toBeVisible();
+      await expect.element(screen.getByText("Hidden chat")).toBeVisible();
+      expect(screen.container.querySelector('[data-sidebar-marker="working-header"]')).toBeNull();
+      expect(screen.container.querySelector('button[aria-label="Move to background"]')).toBeNull();
+    }
+
+    // Setting ON: Background shelf shows and clicking Move to background invokes the RPC.
+    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
+    {
+      await using screen = await render(
+        <SidebarProvider>
+          <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+          </div>
+        </SidebarProvider>,
+      );
+      await expect.element(screen.getByText("Active chat")).toBeVisible();
+      const moveButton = screen.container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Move to background"]',
+      );
+      expect(moveButton).not.toBeNull();
+      moveButton!.click();
+      expect(setRetivowThreadAttention).toHaveBeenCalledWith(
+        scopeThreadRef(activeThread.environmentId, activeThread.id),
+        "background",
+      );
+    }
   });
 });
