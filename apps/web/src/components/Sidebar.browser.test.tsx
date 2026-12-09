@@ -1159,11 +1159,17 @@ describe("sidebar thread card layout", () => {
         </SidebarProvider>,
       );
       await expect.element(screen.getByText("Active chat")).toBeVisible();
-      const moveButton = screen.container.querySelector<HTMLButtonElement>(
-        'button[aria-label="Move to background"]',
-      );
-      expect(moveButton).not.toBeNull();
-      moveButton!.click();
+      const activeRow = screen
+        .getByText("Active chat", { exact: true })
+        .element()
+        .closest<HTMLElement>("[data-sidebar-row]");
+      expect(activeRow).not.toBeNull();
+      await userEvent.hover(activeRow!);
+      const moveButton = page.elementLocator(activeRow!).getByRole("button", {
+        name: "Move to background",
+        exact: true,
+      });
+      await userEvent.click(moveButton);
       expect(setRetivowThreadAttention).toHaveBeenCalledWith(
         scopeThreadRef(activeThread.environmentId, activeThread.id),
         "background",
