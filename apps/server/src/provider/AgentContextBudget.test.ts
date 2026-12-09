@@ -160,6 +160,8 @@ it.effect(
         ["t3_background_wait", { "anthropic/alwaysLoad": true }],
         ["request_secret", { "anthropic/alwaysLoad": true }],
         ["send_to_user", { "anthropic/alwaysLoad": true }],
+        ["retivow_background", { "anthropic/alwaysLoad": true }],
+        ["retivow_attention", { "anthropic/alwaysLoad": true }],
       ]);
     }).pipe(Effect.provide(layerAdvertisedTools)),
 );

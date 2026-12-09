@@ -33,12 +33,7 @@ import {
   effectiveSnoozed,
   threadWokeAt,
 } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  asLaunchingThread,
-  createInboxReturnTracker,
-  inboxActiveOrder,
-  isThreadWorking,
-} from "@t3tools/client-runtime/state/thread-inbox";
+import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import {
   deriveThreadListShelves,
   partitionThreadList,
@@ -94,7 +89,6 @@ import {
   useReducer,
   useRef,
   useState,
-  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -177,6 +171,11 @@ import { primaryServerKeybindingsAtom } from "../state/server";
 import { environmentProjects } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../state/olderSettledShelf";
+import {
+  setRetivowThreadAttention,
+  useRetivowBackgroundThreadKeys,
+} from "../state/retivowAttention";
+import type { RetivowThreadAttentionState } from "@t3tools/contracts";
 import { useThreadSearch } from "../state/queries";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
@@ -434,8 +433,6 @@ const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
 
-const inboxReturns = createInboxReturnTracker();
-
 type SidebarOptimisticDrop = {
   readonly key: string;
   readonly sourceSection: SidebarSection;
@@ -457,12 +454,10 @@ interface SidebarThreadPartitionInput {
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly connectedEnvironmentIds: readonly EnvironmentId[];
   readonly optimisticDrop: SidebarOptimisticDrop | null;
-  readonly workingShelfEnabled: boolean;
+  readonly backgroundShelfEnabled: boolean;
+  readonly backgroundThreadKeys: ReadonlySet<string>;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
-  // Snooze wakes, the queued-turn grace and the Working shelf's exit grace depend
-  // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
-  // tracker's expiry version are inputs: a new key repartitions.
   readonly clockKey: string;
 }
 
@@ -527,12 +522,18 @@ function useSidebarThreads(input: {
     keepEmptyFolders: keepEmpty,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
-  // Folders already separate the work, so boring mode has no Working shelf.
-  const workingShelfEnabled =
-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
-  const inboxReturnsVersion = useSyncExternalStore(
-    inboxReturns.subscribe,
-    inboxReturns.getSnapshot,
+  // Explicit agent/user Background shelf stays active in both inbox and folder (boring) modes.
+  const backgroundShelfEnabled = true;
+  const retainedAttentionEnvironmentIds = Array.from(
+    new Set([
+      ...connectedEnvironmentIds,
+      ...serverConfigs.keys(),
+      ...threads.map((thread) => thread.environmentId),
+    ]),
+  ).sort();
+  const backgroundThreadKeys = useRetivowBackgroundThreadKeys(
+    connectedEnvironmentIds,
+    retainedAttentionEnvironmentIds,
   );
   const nowMinute = useNowMinute();
   // Minute-quantized clocks would delay second-precise snooze wakes by up to a minute.
@@ -575,9 +576,10 @@ function useSidebarThreads(input: {
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
-    workingShelfEnabled,
+    backgroundShelfEnabled,
+    backgroundThreadKeys,
     sortActiveBySend: folderGroups !== null,
-    clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
+    clockKey: `${nowMinute}:${snoozeWakeClock}`,
   });
 
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
@@ -709,13 +711,9 @@ function useSidebarThreads(input: {
     ),
     activeKeysById: new Map([
       ...threads.map((thread) => [threadShellKey(thread), thread.activeOrderKey ?? null] as const),
-      ...[
-        ...activeSortKeys(
-          activeThreads,
-          workingShelfEnabled ? inboxActiveOrder(partition.inboxReturnAt) : undefined,
-          partition.visibleThreads,
-        ),
-      ].map(([thread, key]) => [threadShellKey(thread), key] as const),
+      ...[...activeSortKeys(activeThreads, undefined, partition.visibleThreads)].map(
+        ([thread, key]) => [threadShellKey(thread), key] as const,
+      ),
     ]),
   };
 }
@@ -727,11 +725,13 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     delegatedUnderParent,
     serverConfigs,
     optimisticDrop,
-    workingShelfEnabled,
+    backgroundShelfEnabled,
+    backgroundThreadKeys,
     sortActiveBySend,
   } = input;
   const preciseNow = new Date().toISOString();
-  const inboxObservation = inboxReturns.observe(workingShelfEnabled ? threads : null);
+  const isBackgrounded = (thread: Pick<SidebarThreadSummary, "environmentId" | "id">) =>
+    backgroundThreadKeys.has(threadShellKey(thread));
   // Availability gates dragging only; sorting stays consistent across clients.
   const partition = partitionThreadList({
     threads,
@@ -740,10 +740,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     delegatedUnderParent,
     snoozeEnvironmentIds: serverConfigs,
     settlementEnvironmentIds: serverConfigs,
-    workingShelfEnabled,
+    workingShelfEnabled: backgroundShelfEnabled,
+    groupAcrossWorkingShelf: false,
     sortActiveBySend,
-    isWorking: inboxObservation.isWorking,
-    inboxReturnAt: inboxObservation.returnedAt,
+    isWorking: isBackgrounded,
     overrideThread:
       optimisticDrop === null
         ? undefined
@@ -763,7 +763,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
                 ? "pinned"
                 : optimisticDrop.section === "settled"
                   ? "settled"
-                  : workingShelfEnabled && !grouped.group && isThreadWorking(projected)
+                  : backgroundShelfEnabled && isBackgrounded(projected)
                     ? "working"
                     : "active";
             return {
@@ -802,7 +802,6 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
     snoozeNow: preciseNow,
-    inboxReturnAt: inboxObservation.returnedAt,
   };
 }
 
@@ -1909,6 +1908,25 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     })();
   };
   const attemptSettleStable = useStableCallback(attemptSettle);
+  const attemptSetBackground = (threadRef: ScopedThreadRef, state: RetivowThreadAttentionState) => {
+    void (async () => {
+      const result = await setRetivowThreadAttention(threadRef, state);
+      if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+        const error = squashAtomCommandFailure(result);
+        toastManager.add(
+          stackedThreadToast({
+            type: "error",
+            title:
+              state === "background"
+                ? gt`Failed to move thread to background`
+                : gt`Failed to bring thread to Active`,
+            description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+          }),
+        );
+      }
+    })();
+  };
+  const attemptSetBackgroundStable = useStableCallback(attemptSetBackground);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this sidebar's settle handler in the module-level settleAndAdvance registry
   useEffect(() => registerSettleAndAdvance(attemptSettleStable), [attemptSettleStable]);
   // Send-and-next stops at the end of the list (new thread) instead of wrapping to the top.
@@ -4121,6 +4139,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           isRenaming={renamingThreadKey === threadKey}
                           renamingTitle={renamingThreadKey === threadKey ? renamingTitle : ""}
                           onContextMenu={handleThreadContextMenu}
+                          isBackgrounded={section === "working"}
+                          onSetBackground={
+                            (section === "active" || section === "working") &&
+                            serverConfigs.has(thread.environmentId)
+                              ? attemptSetBackgroundStable
+                              : undefined
+                          }
                           onSettle={attemptSettleStable}
                           onActionSweepStart={startActionSweep}
                           onUnsettle={attemptUnsettle}
@@ -4342,7 +4367,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               key="working-shelf-header"
                               marker="working-header"
                               className="mt-auto"
-                              label={gt({ context: "sidebar section" })`Working`}
+                              label={gt({ context: "sidebar section" })`Background`}
                               count={workingThreads.length}
                               toggle={{
                                 expanded: workingShelfExpanded,

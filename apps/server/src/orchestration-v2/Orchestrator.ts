@@ -102,6 +102,7 @@ import {
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
+import * as ThreadAttention from "../retivow/ThreadAttention.ts";
 import { combinePullRequestWatchWakes, type PullRequestWatchWake } from "./pullRequestWatch.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
@@ -8183,11 +8184,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           projection.thread.titleRenamed !== true &&
           (yield* onlyMaintenanceHistory)))
     ) {
+      // retivow: the starting agent names its own thread on turn 1 instead of spawning an external title agent.
+      const agentSelfNaming = Option.isSome(
+        yield* Effect.serviceOption(ThreadAttention.ThreadAttention),
+      );
       const now = yield* DateTime.now;
       const thread: OrchestrationV2AppThread = {
         ...projection.thread,
         title: command.titleSeed ?? projection.thread.title,
-        titleRegeneration: { requestId: command.commandId, startedAt: now },
+        ...(agentSelfNaming
+          ? {}
+          : { titleRegeneration: { requestId: command.commandId, startedAt: now } }),
         updatedAt: now,
       };
       const event = yield* emit(
@@ -8200,13 +8207,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         occurredAt: now,
         payload: thread,
       });
-      yield* Ref.update(effects, (existing) => [
-        ...existing,
-        pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
-          type: "initial",
-          messageId: command.messageId,
-        }),
-      ]);
+      if (!agentSelfNaming) {
+        yield* Ref.update(effects, (existing) => [
+          ...existing,
+          pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
+            type: "initial",
+            messageId: command.messageId,
+          }),
+        ]);
+      }
       projection = applyToProjection(projection, event);
     }
     let modelSelection = command.modelSelection ?? projection.thread.modelSelection;

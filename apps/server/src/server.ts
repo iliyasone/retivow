@@ -63,6 +63,7 @@ import * as SpeechService from "./speech/SpeechService.ts";
 import * as CloudSpeech from "./speech/CloudSpeech.ts";
 import * as ExternalSpeech from "./speech/ExternalSpeech.ts";
 import * as HiddenOrchestrator from "./retivow/HiddenOrchestrator.ts";
+import * as ThreadAttention from "./retivow/ThreadAttention.ts";
 import { speechHttpApiLayer } from "./speech/http.ts";
 import * as OpenRouterSignIn from "./speech/OpenRouterSignIn.ts";
 import { speechStreamRouteLayer } from "./speech/stream.ts";
@@ -911,6 +912,8 @@ const layerRuntimeDependencies = layerRuntimeCoreDependencies.pipe(
   Layer.provideMerge(layerBackground),
   // The same layer the event sink uses; memoized, subscriptions and batch ranking share it.
   Layer.provideMerge(ThreadViewers.layer),
+  // retivow: per-thread attention state shared across Orchestrator, WebSocket RPC, and /mcp.
+  Layer.provideMerge(ThreadAttention.layer),
   Layer.provideMerge(layerResourceDiagnostics),
   Layer.provideMerge(TraceDiagnostics.layer),
   Layer.provideMerge(TriageService.layer.pipe(Layer.provide(GitVcsDriver.layer))),
