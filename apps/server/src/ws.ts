@@ -152,7 +152,9 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
+import { RetivowAttentionError } from "@t3tools/contracts";
 import * as HiddenOrchestrator from "./retivow/HiddenOrchestrator.ts";
+import * as ThreadAttention from "./retivow/ThreadAttention.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as McpAppRequests from "./mcpApps/McpAppRequests.ts";
@@ -3165,6 +3167,31 @@ export const layerWsRpc = (
           providerSessionManager.subscribePromptSuggestion(input.threadId),
         [WS_METHODS.workflowsSubscribe]: (input) =>
           input.changes === true ? workflows.watch : Workflows.wholeLists(workflows.watch),
+        [WS_METHODS.retivowAttentionSubscribe]: () =>
+          Stream.unwrap(
+            Effect.serviceOption(ThreadAttention.ThreadAttention).pipe(
+              Effect.map((service) =>
+                Option.isSome(service) ? service.value.subscribe : Stream.succeed({ entries: [] }),
+              ),
+            ),
+          ),
+        [WS_METHODS.retivowAttentionSet]: (input) =>
+          Effect.serviceOption(ThreadAttention.ThreadAttention).pipe(
+            Effect.flatMap((service) =>
+              Option.isSome(service)
+                ? service.value.setAttention({
+                    threadId: input.threadId,
+                    state: input.state,
+                    updatedBy: "user",
+                    reason: input.reason,
+                  })
+                : Effect.fail(
+                    new RetivowAttentionError({
+                      message: "Retivow attention service is not running on this server.",
+                    }),
+                  ),
+            ),
+          ),
         [WS_METHODS.workflowsCounts]: (_input) => workflows.counts,
         [WS_METHODS.workflowsGet]: (input) =>
           workflows.get(input.runId).pipe(Effect.mapError(toWorkflowRequestError)),

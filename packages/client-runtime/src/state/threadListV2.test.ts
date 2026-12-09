@@ -3,7 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { previewThreads } from "../threadRowPreviewThreads.ts";
 // Through the entry apps import, which evaluates threadListV2.ts before threadList.ts.
-import { buildThreadListV2Items, buildThreadListV2ListItems } from "./threadList.ts";
+import {
+  buildThreadListV2Items,
+  buildThreadListV2ListItems,
+  partitionThreadList,
+} from "./threadList.ts";
 
 const NOW = "2026-06-02T00:00:00.000Z";
 const [pinned, active, working, settledOpen, settledOther] = previewThreads({
@@ -62,5 +66,24 @@ describe("buildThreadListV2Items", () => {
       "v2-settled-shelf",
       settledOpen!.id,
     ]);
+  });
+
+  it("keeps grouped threads partitioned per thread when groupAcrossWorkingShelf is false", () => {
+    const group = {
+      id: "group-attention",
+      name: "Shared group",
+    };
+    const groupedA = { ...active!, group };
+    const groupedB = { ...working!, group };
+    const partition = partitionThreadList({
+      threads: [groupedA, groupedB],
+      now: NOW,
+      workingShelfEnabled: true,
+      groupAcrossWorkingShelf: false,
+      isWorking: (thread) => thread.id === groupedA.id,
+    });
+
+    expect(partition.workingThreads.map((thread) => thread.id)).toEqual([groupedA.id]);
+    expect(partition.activeThreads.map((thread) => thread.id)).toEqual([groupedB.id]);
   });
 });

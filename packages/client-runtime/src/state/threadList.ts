@@ -189,6 +189,8 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   /** Settled threads with queued offline outbox messages stay out of Settled. */
   readonly queuedThreadKeys?: ReadonlySet<string> | undefined;
   readonly workingShelfEnabled?: boolean | undefined;
+  /** Keep thread groups together across Active and Working; false keeps attention per thread. */
+  readonly groupAcrossWorkingShelf?: boolean | undefined;
   /** Boring mode: sort active threads by user's latest message instead of order key. */
   readonly sortActiveBySend?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
@@ -229,6 +231,7 @@ export function partitionThreadList<T extends PartitionableThread>(
   const working: T[] = [];
   const snoozed: T[] = [];
   const settled: T[] = [];
+  const groupAcrossWorkingShelf = input.groupAcrossWorkingShelf !== false;
 
   for (const thread of visibleThreads) {
     const key = scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
@@ -257,13 +260,13 @@ export function partitionThreadList<T extends PartitionableThread>(
       snoozed: isSnoozed,
       settled: isSettled,
       pinned: isPinned,
-      // A group stays in place while its members work, so its threads never wait in Working.
+      // A group stays in place while its members work unless per-thread shelf overrides apply.
       working:
         !isSnoozed &&
         !isSettled &&
         !isPinned &&
         workingShelfEnabled &&
-        !thread.group &&
+        (!groupAcrossWorkingShelf || !thread.group) &&
         checkWorking(thread),
     });
     pushToSection(section, thread, pinned, active, working, snoozed, settled);
@@ -274,7 +277,7 @@ export function partitionThreadList<T extends PartitionableThread>(
   const activeThreads = adjacentGroupMembers(
     input.sortActiveBySend
       ? sortWorkingThreadsBySend(active)
-      : workingShelfEnabled
+      : workingShelfEnabled && groupAcrossWorkingShelf
         ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
         : sortActiveThreadsByOrderKey(active, undefined, visibleThreads),
   );

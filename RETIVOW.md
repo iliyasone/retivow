@@ -1,13 +1,34 @@
 # retivow
 
 retivow is a fork of [T3 Code](https://github.com/pingdotgg/t3code) with its own GitHub Releases
-(nightly and stable desktop installers plus CLI server archives) and two server-side extensions.
-Its wire protocol stays compatible with T3 Code clients.
+(nightly and stable desktop installers plus CLI server archives) and server/web extensions focused
+on user attention. Its wire protocol stays compatible with T3 Code clients.
 
 retivow is not affiliated with or endorsed by the T3 Code team. T3 Code's name and logo belong to
 their owners (see [TRADEMARK.md](TRADEMARK.md)).
 
-## 1. Hidden orchestrator
+## 1. Agent-owned attention, self-naming, and Background shelf
+
+Running threads stay in **Active** by default instead of folding automatically into a Working
+shelf. Every thread's agent controls its own attention state and initial title:
+
+- **Self-naming on turn 1.** External automatic title generation is skipped for initial user
+  messages. Instead, the starting agent chooses a short 2-word title and decides whether the task
+  needs live attention or should run in the background.
+- **Attention MCP tools (loaded up front).**
+  - `retivow_background({ title?, reason? })`: moves the thread into the **Background** section
+    (releasing the user's attention) and optionally renames it.
+  - `retivow_attention({ title?, reason? })`: keeps or returns the thread to **Active** (unsettling
+    or unsnoozing it if needed) and optionally renames it.
+- **Background section.** Only explicitly backgrounded threads appear under **Background** (unless
+  pinned, snoozed, or settled, which take precedence), and they stay there even after finishing
+  until the agent calls `retivow_attention` or the user brings them back to Active. Both directions
+  are available from sidebar row hover controls.
+
+State is stored in the `retivow_thread_attention` SQLite table and streamed live over
+`retivow.attention.subscribe`.
+
+## 2. Hidden orchestrator
 
 One persistent thread watches the other threads in the background. Clients do not see it while it is
 hidden.

@@ -36,6 +36,7 @@ import {
   type ContextMenuSource,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type RetivowThreadAttentionState,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 
@@ -43,7 +44,9 @@ import type { TimestampFormat } from "@t3tools/contracts/settings";
 import {
   AlarmClockIcon,
   AlarmClockOffIcon,
+  ArrowDownToLineIcon,
   ArrowRightLeftIcon,
+  ArrowUpFromLineIcon,
   BotIcon,
   CheckIcon,
   CircleAlertIcon,
@@ -94,6 +97,7 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
+import { useCanSetRetivowThreadAttention } from "../../state/retivowAttention";
 import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -732,6 +736,10 @@ type SidebarThreadRowProps = {
     position: { x: number; y: number },
     source: ContextMenuSource,
   ) => void;
+  isBackgrounded?: boolean | undefined;
+  onSetBackground?:
+    | ((threadRef: ScopedThreadRef, state: RetivowThreadAttentionState) => void)
+    | undefined;
   onSettle: (threadRef: ScopedThreadRef) => void;
   onActionSweepStart: (
     threadRef: ScopedThreadRef,
@@ -823,6 +831,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onAcknowledgeWoke,
     onFileDropThreads,
     onRenameTitleChange,
+    onSetBackground,
     onSettle,
     onActionSweepStart,
     onSnooze,
@@ -841,6 +850,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
+  const canSetBackground = useCanSetRetivowThreadAttention(thread.environmentId);
+  const showBackgroundButton = onSetBackground !== undefined && canSetBackground;
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
     AuthOrchestrationOperateScope,
@@ -1107,6 +1118,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.preventDefault();
     event.stopPropagation();
     onSettle(threadRef);
+  };
+  const handleToggleBackgroundClick = (event: ReactMouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    onSetBackground?.(threadRef, props.isBackgrounded ? "foreground" : "background");
   };
   const handleActionPointerDown = (event: ReactPointerEvent) => {
     if (!event.isPrimary || event.button !== 0) return;
@@ -2045,6 +2061,30 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         environmentId={thread.environmentId}
                       />
                     ) : null}
+                    {showBackgroundButton ? (
+                      <SharedTooltipTrigger
+                        side="right"
+                        render={
+                          <button
+                            type="button"
+                            aria-label={
+                              props.isBackgrounded ? gt`Bring to Active` : gt`Move to background`
+                            }
+                            onClick={handleToggleBackgroundClick}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                          />
+                        }
+                        label={
+                          props.isBackgrounded ? <T>Bring to Active</T> : <T>Move to background</T>
+                        }
+                      >
+                        {props.isBackgrounded ? (
+                          <ArrowUpFromLineIcon className="size-3" />
+                        ) : (
+                          <ArrowDownToLineIcon className="size-3" />
+                        )}
+                      </SharedTooltipTrigger>
+                    ) : null}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
                         side="right"
@@ -2181,7 +2221,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
                   ) : null}
                 </span>
-                {props.settlementSupported || showSnoozeButton || hasUnsentDraft ? (
+                {props.settlementSupported ||
+                showSnoozeButton ||
+                hasUnsentDraft ||
+                showBackgroundButton ? (
                   <span
                     className={cn(
                       // Mouse clicks leave Settle focused; focus-within would pin controls over
@@ -2217,6 +2260,30 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         timestampFormat={props.timestampFormat}
                         environmentId={thread.environmentId}
                       />
+                    ) : null}
+                    {showBackgroundButton ? (
+                      <SharedTooltipTrigger
+                        side="right"
+                        render={
+                          <button
+                            type="button"
+                            aria-label={
+                              props.isBackgrounded ? gt`Bring to Active` : gt`Move to background`
+                            }
+                            onClick={handleToggleBackgroundClick}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                          />
+                        }
+                        label={
+                          props.isBackgrounded ? <T>Bring to Active</T> : <T>Move to background</T>
+                        }
+                      >
+                        {props.isBackgrounded ? (
+                          <ArrowUpFromLineIcon className="size-3.5" />
+                        ) : (
+                          <ArrowDownToLineIcon className="size-3.5" />
+                        )}
+                      </SharedTooltipTrigger>
                     ) : null}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
