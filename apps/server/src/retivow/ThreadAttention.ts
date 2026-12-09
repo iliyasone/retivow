@@ -26,7 +26,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 
 const TERMINAL_RUN_STATUSES = new Set(["completed", "failed", "interrupted", "cancelled"]);
 
-export function autoForegroundReason(event: OrchestrationV2DomainEvent): string | null {
+function autoForegroundReason(event: OrchestrationV2DomainEvent): string | null {
   if (event.type === "run.updated" && TERMINAL_RUN_STATUSES.has(event.payload.status)) {
     return `run:${event.payload.status}`;
   }
