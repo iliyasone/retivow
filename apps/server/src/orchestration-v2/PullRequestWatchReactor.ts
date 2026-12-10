@@ -562,6 +562,7 @@ export const make = Effect.gen(function* () {
 
   const postMergeNoteFor = Effect.fn("PullRequestWatchReactor.postMergeNoteFor")(function* (
     target: WatchTarget,
+    mergedAt: string | null | undefined,
   ) {
     if (Option.isNone(serverSettings)) return undefined;
     const settings = yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => null));
@@ -576,20 +577,26 @@ export const make = Effect.gen(function* () {
       settings,
       nowMs,
       mergedPullRequest: target.link,
+      mergedAt: mergedAt ?? target.link.snapshot?.mergedAt ?? null,
+      watchWakeClearsSettledOverride: true,
     });
   });
 
   const finished = (
     groupKey: string,
     target: WatchTarget,
-    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy">,
+    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy"> & {
+      readonly mergedAt?: string | null | undefined;
+    },
   ) => {
     const reason = detail.state === "merged" ? "merged" : "closed";
     return endedByAgent(target)
       ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
       : Effect.gen(function* () {
           const postMergeNote =
-            detail.state === "merged" ? yield* postMergeNoteFor(target) : undefined;
+            detail.state === "merged"
+              ? yield* postMergeNoteFor(target, detail.mergedAt)
+              : undefined;
           yield* hold({
             groupKey,
             target,

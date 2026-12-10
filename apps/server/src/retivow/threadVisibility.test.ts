@@ -3,6 +3,7 @@ import {
   ProjectId,
   ThreadId,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ThreadShell,
   type ServerSettings,
   type ThreadPullRequestLink,
 } from "@t3tools/contracts";
@@ -10,6 +11,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 
 import {
+  effectiveSnoozeUntilIso,
   retivowPostMergeVisibilityNext,
   retivowThreadVisibilityContext,
 } from "./threadVisibility.ts";
@@ -25,6 +27,7 @@ function makeThread(
     Pick<
       OrchestrationV2AppThread,
       | "projectId"
+      | "createdAt"
       | "archivedAt"
       | "pinnedAt"
       | "settledOverride"
@@ -34,11 +37,25 @@ function makeThread(
       | "autoSettleDisabledAt"
       | "pullRequests"
       | "lineage"
-    >
+    > &
+      Pick<
+        OrchestrationV2ThreadShell,
+        | "latestUserAuthoredMessageAt"
+        | "latestRunCompletedAt"
+        | "status"
+        | "pendingRuntimeRequest"
+        | "pendingGuestMessageCount"
+      >
   > = {},
 ) {
   return {
     projectId: PROJECT_ID,
+    createdAt: DateTime.makeUnsafe("2026-12-10T10:00:00.000Z"),
+    latestUserAuthoredMessageAt: null,
+    latestRunCompletedAt: null,
+    status: "idle" as const,
+    pendingRuntimeRequest: null,
+    pendingGuestMessageCount: 0,
     archivedAt: null,
     pinnedAt: null,
     settledOverride: null,
@@ -63,13 +80,17 @@ function makeSettings(overrides: Partial<ServerSettings> = {}): ServerSettings {
   };
 }
 
-function makePrLink(number: number, state: "open" | "merged"): ThreadPullRequestLink {
+function makePrLink(
+  number: number,
+  state: "open" | "merged",
+  source: ThreadPullRequestLink["source"] = "manual",
+): ThreadPullRequestLink {
   return {
     host: "github.com",
     repository: "acme/app",
     number,
     url: `https://github.com/acme/app/pull/${number}`,
-    source: "manual",
+    source,
     linkedAt: NOW_ISO,
     snapshot: {
       state,
@@ -81,6 +102,29 @@ function makePrLink(number: number, state: "open" | "merged"): ThreadPullRequest
     },
   } as unknown as ThreadPullRequestLink;
 }
+
+describe("effectiveSnoozeUntilIso", () => {
+  it("treats guest-woke, error-woke, and approval-woke threads as not effectively snoozed", () => {
+    const snoozed = {
+      snoozedUntil: DateTime.makeUnsafe("9999-12-31T23:59:59.000Z"),
+      snoozedAt: DateTime.makeUnsafe("2026-12-10T11:00:00.000Z"),
+    };
+    expect(effectiveSnoozeUntilIso(makeThread(snoozed), NOW_MS)).toBe("9999-12-31T23:59:59.000Z");
+    expect(
+      effectiveSnoozeUntilIso(makeThread({ ...snoozed, pendingGuestMessageCount: 1 }), NOW_MS),
+    ).toBeNull();
+    expect(
+      effectiveSnoozeUntilIso(
+        makeThread({
+          ...snoozed,
+          status: "failed",
+          latestRunCompletedAt: DateTime.makeUnsafe("2026-12-10T11:30:00.000Z"),
+        }),
+        NOW_MS,
+      ),
+    ).toBeNull();
+  });
+});
 
 describe("retivowThreadVisibilityContext", () => {
   it("returns undefined for active threads and subagents", () => {
@@ -108,20 +152,24 @@ describe("retivowThreadVisibilityContext", () => {
     ).toBeUndefined();
   });
 
-  it("reports indefinite snooze and timed snooze", () => {
-    const indefinite = retivowThreadVisibilityContext(
+  it("reports distinct text for repeated indefinite snoozes and timed snooze", () => {
+    const first = retivowThreadVisibilityContext(
+      makeThread({
+        snoozedUntil: DateTime.makeUnsafe("9999-12-31T23:59:59.000Z"),
+        snoozedAt: DateTime.makeUnsafe("2026-12-10T11:00:00.000Z"),
+      }),
+      NOW_MS,
+    );
+    const second = retivowThreadVisibilityContext(
       makeThread({
         snoozedUntil: DateTime.makeUnsafe("9999-12-31T23:59:59.000Z"),
         snoozedAt: DateTime.makeUnsafe(NOW_ISO),
       }),
       NOW_MS,
     );
-    expect(indefinite).toEqual({
-      key: "thread_visibility",
-      updatedAt: NOW_ISO,
-      text: expect.stringContaining("snoozed indefinitely"),
-    });
-    expect(indefinite?.text).toContain("unsnooze");
+    expect(first?.text).toContain("snoozed indefinitely");
+    expect(first?.text).toContain("unsnooze");
+    expect(second?.text).not.toBe(first?.text);
 
     const timed = retivowThreadVisibilityContext(
       makeThread({
@@ -204,16 +252,49 @@ describe("retivowPostMergeVisibilityNext", () => {
     expect(text).toContain("unsnooze");
   });
 
-  it("reports that another open linked PR keeps the thread from auto-settling", () => {
-    const text = retivowPostMergeVisibilityNext({
+  it("ignores stack-dismissed tombstones but blocks on other visible open PRs", () => {
+    const withDismissed = retivowPostMergeVisibilityNext({
       thread: makeThread({
-        pullRequests: [makePrLink(42, "open"), makePrLink(43, "open")],
+        pullRequests: [makePrLink(42, "open"), makePrLink(43, "open", "stack-dismissed")],
       }),
       settings: makeSettings({ sidebarAutoSettleOnMerge: true }),
       nowMs: NOW_MS,
       mergedPullRequest: MERGED_PR,
     });
-    expect(text).toContain("Another linked pull request is still open");
-    expect(text).toContain("appear in Active");
+    expect(withDismissed).toContain("automatically settled");
+
+    const withOpen = retivowPostMergeVisibilityNext({
+      thread: makeThread({
+        pullRequests: [makePrLink(42, "open"), makePrLink(43, "open", "manual")],
+      }),
+      settings: makeSettings({ sidebarAutoSettleOnMerge: true }),
+      nowMs: NOW_MS,
+      mergedPullRequest: MERGED_PR,
+    });
+    expect(withOpen).toContain("Another linked pull request is still open");
+    expect(withOpen).toContain("appear in Active");
+  });
+
+  it("accounts for watch wakes clearing settledOverride and user messages newer than mergedAt", () => {
+    const watchWake = retivowPostMergeVisibilityNext({
+      thread: makeThread({ settledOverride: "active" }),
+      settings: makeSettings({ sidebarAutoSettleOnMerge: true }),
+      nowMs: NOW_MS,
+      mergedPullRequest: MERGED_PR,
+      watchWakeClearsSettledOverride: true,
+    });
+    expect(watchWake).toContain("automatically settled");
+
+    const superseded = retivowPostMergeVisibilityNext({
+      thread: makeThread({
+        latestUserAuthoredMessageAt: DateTime.makeUnsafe("2026-12-10T11:57:00.000Z"),
+      }),
+      settings: makeSettings({ sidebarAutoSettleOnMerge: true }),
+      nowMs: NOW_MS,
+      mergedPullRequest: MERGED_PR,
+      mergedAt: "2026-12-10T11:55:00.000Z",
+    });
+    expect(superseded).toContain("Newer user messages arrived");
+    expect(superseded).toContain("appear in Active");
   });
 });

@@ -1483,7 +1483,9 @@ const make = Effect.gen(function* () {
             ...stack,
           })
           .pipe(Effect.mapError(forgeFailure));
-        const postMergeNext = Effect.gen(function* () {
+        const postMergeNext = Effect.fn("PullRequestsToolkit.postMergeNext")(function* (
+          mergedAt?: string | null,
+        ) {
           const settings = yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null));
           if (settings === null) return undefined;
           const latestThread = yield* engine
@@ -1494,6 +1496,7 @@ const make = Effect.gen(function* () {
             settings,
             nowMs: DateTime.toEpochMillis(yield* DateTime.now),
             mergedPullRequest: target,
+            mergedAt: mergedAt ?? null,
           });
         });
         // The host has acted by now, so a failed read is not a failed merge: an error here
@@ -1502,7 +1505,7 @@ const make = Effect.gen(function* () {
           Effect.matchEffect({
             onSuccess: (after) =>
               after.state === "merged"
-                ? postMergeNext.pipe(
+                ? postMergeNext(after.mergedAt).pipe(
                     Effect.map((next) => ({
                       ...identityOf(target),
                       state: after.state,
@@ -1517,7 +1520,7 @@ const make = Effect.gen(function* () {
                     state: null,
                     note: `Auto-merge is on, but reading the PR afterwards failed: ${error.message} Do not enable it again. pull_request_read shows its state.`,
                   })
-                : postMergeNext.pipe(
+                : postMergeNext().pipe(
                     Effect.map((next) => ({
                       ...identityOf(target),
                       state: null,
