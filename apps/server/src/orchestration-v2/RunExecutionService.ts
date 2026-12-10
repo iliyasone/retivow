@@ -43,6 +43,7 @@ import * as Stream from "effect/Stream";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import { retivowThreadVisibilityContext } from "../retivow/threadVisibility.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as EventSink from "./EventSink.ts";
@@ -2293,10 +2294,16 @@ export const layer: Layer.Layer<
           }),
         );
         yield* touchMcpCredential;
-        const appContext = yield* McpAppModelContext.forProvider(
+        const mcpAppContext = yield* McpAppModelContext.forProvider(
           mcpAppModelContext,
           input.run.threadId,
         );
+        const visibilityContext = retivowThreadVisibilityContext(
+          input.appThread,
+          DateTime.toEpochMillis(yield* DateTime.now),
+        );
+        const appContext =
+          visibilityContext === undefined ? mcpAppContext : [...mcpAppContext, visibilityContext];
         const turnInput = {
           appThread: input.appThread,
           threadId: input.run.threadId,

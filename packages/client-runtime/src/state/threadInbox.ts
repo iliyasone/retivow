@@ -92,7 +92,7 @@ function arrangedInboxKey(thread: InboxThreadInput, returnedAt: number): string 
 }
 
 /** Active order with the Working section on: a thread goes to the top when it returns. */
-function inboxActiveOrder<T extends InboxThreadInput>(
+export function inboxActiveOrder<T extends InboxThreadInput>(
   observedReturnAt?: (thread: T) => number | undefined,
 ): ActiveOrder<T> {
   return {

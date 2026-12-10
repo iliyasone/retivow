@@ -275,32 +275,6 @@ describe("Pi MCP tool exposure", () => {
     assert.equal(bridge.requests.at(-1)?.method, "tools/call");
   });
 
-  it("registers retivow attention tools directly so Pi loads them up front", async () => {
-    const bridge = await loadMcpBridge({
-      modern: true,
-      toolSearchAvailable: true,
-      activatesOnRegistration: true,
-      extraTools: [
-        { name: "retivow_background", description: "Move this thread to Background." },
-        { name: "retivow_attention", description: "Claim the user's attention." },
-      ],
-    });
-    const event = { systemPrompt: "" };
-    await bridge.handlers.get("session_start")!(event, discoveryContext);
-    assert.equal(
-      bridge.tools.find((tool) => tool.name === "mcp__t3-code__retivow_background")?.exposure,
-      "direct",
-    );
-    assert.equal(
-      bridge.tools.find((tool) => tool.name === "mcp__t3-code__retivow_attention")?.exposure,
-      "direct",
-    );
-    assert.includeMembers(bridge.declaredTools(), [
-      "mcp__t3-code__retivow_background",
-      "mcp__t3-code__retivow_attention",
-    ]);
-  });
-
   it("restores gateway declarations after model switches and older tree loadouts without excluded tools", async () => {
     const bridge = await loadMcpBridge({
       modern: true,

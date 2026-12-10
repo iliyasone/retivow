@@ -1,34 +1,26 @@
 # retivow
 
 retivow is a fork of [T3 Code](https://github.com/pingdotgg/t3code) with its own GitHub Releases
-(nightly and stable desktop installers plus CLI server archives) and server/web extensions focused
-on user attention. Its wire protocol stays compatible with T3 Code clients.
+(nightly and stable desktop installers plus CLI server archives) and server-side extensions.
+Its wire protocol stays compatible with T3 Code clients.
 
 retivow is not affiliated with or endorsed by the T3 Code team. T3 Code's name and logo belong to
 their owners (see [TRADEMARK.md](TRADEMARK.md)).
 
-## 1. Agent-owned attention, self-naming, and Background shelf
+## 1. Thread visibility and post-merge notices
 
-Running threads stay in **Active** by default instead of folding automatically into a Working
-shelf. Every thread's agent controls its own attention state and initial title:
+Agents are notified when their thread is hidden from Active or when a pull request merge will
+automatically settle (or leave open) the thread:
 
-- **Self-naming on turn 1.** External automatic title generation is skipped for initial user
-  messages. Instead, the starting agent chooses a short 2-word title and decides whether the task
-  needs live attention or should run in the background.
-- **Attention MCP tools (loaded up front).**
-  - `retivow_background({ title?, reason? })`: moves the thread into the **Background** section
-    (releasing the user's attention) and optionally renames it.
-  - `retivow_attention({ title?, reason? })`: keeps or returns the thread to **Active** (unsettling
-    or unsnoozing it if needed) and optionally renames it.
-- **Background section.** Toggleable in **Settings → General → Background section** (defaults on).
-  Only explicitly backgrounded threads appear under **Background** (unless pinned, snoozed, or
-  settled, which take precedence). Backgrounded threads return to **Active** automatically when
-  their run finishes or opens a blocking user request (approval, question, secret, link, or
-  handoff), or anytime the agent calls `retivow_attention` or the user clicks Bring to Active. Both
-  directions are available from sidebar row hover controls.
-
-State is stored in the `retivow_thread_attention` SQLite table and streamed live over
-`retivow.attention.subscribe`.
+- **Snoozed / settled turns.** When a turn starts on a snoozed or settled thread, the server
+  attaches a `thread_visibility` context note telling the agent the thread is hidden from Active and
+  how to wake or unsettle it (`t3_thread_organize`). Active threads receive no extra context.
+- **Post-merge visibility (both directions).** Both `pull_request_merge` and PR watch merge wakeups
+  report whether auto-settle on merge will automatically hide the thread after the turn ends (so the
+  agent can `unsettle` if the user needs to see its reply) or whether auto-settle is disabled (so
+  the thread will stay in Active or Snoozed until settled or woken).
+- **Snoozed unwatch notice.** `unwatch_pull_request` reports `snoozedUntil` and a `next` hint when
+  stopping a watch leaves the thread snoozed.
 
 ## 2. Hidden orchestrator
 
@@ -66,7 +58,7 @@ the normal T3 tools. It calls `retivow_orchestrator_speak` only when something n
 otherwise hides again. These runs use the orchestrator's provider and cost tokens, so watching is off
 by default.
 
-## 2. External speech provider
+## 3. External speech provider
 
 The server can forward voice recordings to any OpenAI-compatible transcription endpoint
 (`POST /v1/audio/transcriptions`), such as a Ciao speech server or a self-hosted Whisper service.
@@ -117,7 +109,7 @@ vp test run src/retivow src/speech
 
 ## Where the code is
 
-- `apps/server/src/retivow/`: the hidden orchestrator service and its visibility rules.
+- `apps/server/src/retivow/`: hidden orchestrator and thread visibility / post-merge notice helpers.
 - `apps/server/src/ws.ts`, `apps/server/src/orchestration-v2/http.ts`: the filters on the shell
   stream and snapshots.
 - `apps/server/src/mcp/toolkits/retivow/`, `apps/server/src/cli/orchestrator.ts`: the MCP tools and

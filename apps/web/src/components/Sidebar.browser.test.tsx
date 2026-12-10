@@ -49,10 +49,6 @@ import {
   useServerConfigs,
 } from "../state/entities";
 import { useEnvironmentIdentities } from "../state/environments";
-import {
-  setRetivowThreadAttention,
-  useRetivowBackgroundThreadKeys,
-} from "../state/retivowAttention";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -77,11 +73,6 @@ vi.mock("../state/session", { spy: true });
 vi.mock("../state/use-orchestration-command", { spy: true });
 vi.mock("../localApi", { spy: true });
 vi.mock("../state/terminalSessions", { spy: true });
-vi.mock("../state/retivowAttention", () => ({
-  useRetivowBackgroundThreadKeys: vi.fn(() => new Set<string>()),
-  useCanSetRetivowThreadAttention: vi.fn(() => true),
-  setRetivowThreadAttention: vi.fn(async () => ({ _tag: "Success" })),
-}));
 vi.mock(import("../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
@@ -898,6 +889,8 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
+    const working = screen.getByRole("button", { name: "Working 1" });
+    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
@@ -1063,6 +1056,11 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
+    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
+    if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
+      await userEvent.click(workingToggle);
+    }
+
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
     await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
 
@@ -1077,103 +1075,5 @@ describe("sidebar thread card layout", () => {
     expect(badge).not.toBeNull();
     expect(badge?.textContent).toBe("4");
     expect(withoutBadgeRow.querySelector('[role="img"][aria-label*="subagent"]')).toBeNull();
-  });
-
-  it("respects the Background section setting and triggers background toggles on click", async () => {
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    stack.defer(() => {
-      vi.mocked(useRetivowBackgroundThreadKeys).mockReturnValue(new Set());
-      vi.mocked(setRetivowThreadAttention).mockClear();
-    });
-
-    const proj = project("p-bg");
-    const activeThread = makeThreadFixture({
-      id: ThreadId.make("thread-bg-active"),
-      environmentId: proj.environmentId,
-      projectId: proj.id,
-      title: "Active chat",
-      createdAt: "2026-06-20T00:00:00.000Z",
-      updatedAt: "2026-06-20T00:05:00.000Z",
-    });
-    const bgThread = makeThreadFixture({
-      id: ThreadId.make("thread-bg-hidden"),
-      environmentId: proj.environmentId,
-      projectId: proj.id,
-      title: "Hidden chat",
-      createdAt: "2026-06-20T00:00:00.000Z",
-      updatedAt: "2026-06-20T00:04:00.000Z",
-    });
-    const bgKey = scopedThreadKey(scopeThreadRef(bgThread.environmentId, bgThread.id));
-
-    vi.mocked(useProjects).mockReturnValue([proj]);
-    vi.mocked(useQuietThreadShells).mockReturnValue([activeThread, bgThread]);
-    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([
-        [
-          proj.environmentId,
-          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
-        ],
-      ]),
-    );
-    vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: { environmentId: proj.environmentId, projectId: proj.id },
-      defaultProjectFallbackReady: true,
-      handleNewThread: vi.fn().mockResolvedValue(null),
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
-    vi.mocked(useRetivowBackgroundThreadKeys).mockImplementation((connected) =>
-      connected.length > 0 ? new Set([bgKey]) : new Set(),
-    );
-
-    // Setting OFF: no Background shelf, both threads stay in Active, no Move to background button.
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: false });
-    {
-      await using screen = await render(
-        <SidebarProvider>
-          <div className="flex w-64 min-w-0 flex-col overflow-hidden">
-            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-          </div>
-        </SidebarProvider>,
-      );
-      await expect.element(screen.getByText("Active chat")).toBeVisible();
-      await expect.element(screen.getByText("Hidden chat")).toBeVisible();
-      expect(screen.container.querySelector('[data-sidebar-marker="working-header"]')).toBeNull();
-      expect(screen.container.querySelector('button[aria-label="Move to background"]')).toBeNull();
-    }
-
-    // Setting ON: Background shelf shows and clicking Move to background invokes the RPC.
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, sidebarWorkingShelfEnabled: true });
-    {
-      await using screen = await render(
-        <SidebarProvider>
-          <div className="flex w-64 min-w-0 flex-col overflow-hidden">
-            <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-          </div>
-        </SidebarProvider>,
-      );
-      await expect.element(screen.getByText("Active chat")).toBeVisible();
-      const activeRow = screen
-        .getByText("Active chat", { exact: true })
-        .element()
-        .closest<HTMLElement>("[data-sidebar-row]");
-      expect(activeRow).not.toBeNull();
-      await userEvent.hover(activeRow!);
-      const moveButton = page.elementLocator(activeRow!).getByRole("button", {
-        name: "Move to background",
-        exact: true,
-      });
-      await userEvent.click(moveButton);
-      expect(setRetivowThreadAttention).toHaveBeenCalledWith(
-        scopeThreadRef(activeThread.environmentId, activeThread.id),
-        "background",
-      );
-    }
   });
 });

@@ -21,6 +21,7 @@ import {
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -50,6 +51,7 @@ import {
   visibleThreadPullRequests,
 } from "../../../sourceControl/threadPullRequests.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
+import { retivowPostMergeVisibilityNext } from "../../../retivow/threadVisibility.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
 import * as McpClientInput from "../../McpClientInput.ts";
@@ -77,6 +79,7 @@ import {
   type ThreadPullRequestEntry,
   alreadyEndedWatchNext,
   CHECKS_ALREADY_PASSED_WATCH_NEXT,
+  snoozedUnwatchNext,
   CHILD_PULL_REQUEST_REPORT_NEXT,
 } from "./tools.ts";
 
@@ -385,9 +388,9 @@ const make = Effect.gen(function* () {
 
   const projects = yield* ProjectService.ProjectService;
   const random = yield* SecureRandom.SecureRandom;
+  const serverSettings = yield* ServerSettings.ServerSettingsService;
   // The administrator's limit, fixed for the server's life as it is where turns start.
-  const maxRuntimeMode = (yield* ServerSettings.ServerSettingsService).managedPolicy?.limits
-    ?.maxRuntimeMode;
+  const maxRuntimeMode = serverSettings.managedPolicy?.limits?.maxRuntimeMode;
 
   const commandId = (tag: string, threadId: ThreadId) =>
     random.uuidV4().pipe(
@@ -479,7 +482,9 @@ const make = Effect.gen(function* () {
             ? { ...result, next: alreadyEndedWatchNext(result.state) }
             : result.checksState === "passing"
               ? { ...result, next: CHECKS_ALREADY_PASSED_WATCH_NEXT }
-              : result,
+              : result.snoozedUntil !== undefined
+                ? { ...result, next: snoozedUnwatchNext(result.snoozedUntil) }
+                : result,
         ),
         Effect.catchTags({
           PullRequestWatchThreadNotFoundError: (error) =>
@@ -1467,7 +1472,7 @@ const make = Effect.gen(function* () {
     ),
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
-        const { target, ref } = yield* locate(input);
+        const { thread, target, ref } = yield* locate(input);
         const stack = input.stack === true ? yield* stackMergeScope(ref, input) : {};
         yield* pullRequests
           .runAction({
@@ -1478,16 +1483,51 @@ const make = Effect.gen(function* () {
             ...stack,
           })
           .pipe(Effect.mapError(forgeFailure));
+        const postMergeNext = Effect.fn("PullRequestsToolkit.postMergeNext")(function* (
+          mergedAt?: string | null,
+        ) {
+          const settings = yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => null));
+          if (settings === null) return undefined;
+          const latestThread = yield* engine
+            .getThreadShell(thread.id)
+            .pipe(Effect.orElseSucceed(() => thread));
+          return retivowPostMergeVisibilityNext({
+            thread: latestThread ?? thread,
+            settings,
+            nowMs: DateTime.toEpochMillis(yield* DateTime.now),
+            mergedPullRequest: target,
+            mergedAt: mergedAt ?? null,
+          });
+        });
         // The host has acted by now, so a failed read is not a failed merge: an error here
         // would invite a second merge.
         return yield* pullRequests.summary({ ...ref, allowStale: false }).pipe(
-          Effect.match({
-            onSuccess: (after) => ({ ...identityOf(target), state: after.state }),
-            onFailure: (error) => ({
-              ...identityOf(target),
-              state: null,
-              note: `${input.auto === true ? "Auto-merge is on" : "The host accepted the merge"}, but reading the PR afterwards failed: ${error.message} Do not ${input.auto === true ? "enable it" : "merge"} again. pull_request_read shows its state.`,
-            }),
+          Effect.matchEffect({
+            onSuccess: (after) =>
+              after.state === "merged"
+                ? postMergeNext(after.mergedAt).pipe(
+                    Effect.map((next) => ({
+                      ...identityOf(target),
+                      state: after.state,
+                      ...(next === undefined ? {} : { next }),
+                    })),
+                  )
+                : Effect.succeed({ ...identityOf(target), state: after.state }),
+            onFailure: (error) =>
+              input.auto === true
+                ? Effect.succeed({
+                    ...identityOf(target),
+                    state: null,
+                    note: `Auto-merge is on, but reading the PR afterwards failed: ${error.message} Do not enable it again. pull_request_read shows its state.`,
+                  })
+                : postMergeNext().pipe(
+                    Effect.map((next) => ({
+                      ...identityOf(target),
+                      state: null,
+                      note: `The host accepted the merge, but reading the PR afterwards failed: ${error.message} Do not merge again. pull_request_read shows its state.`,
+                      ...(next === undefined ? {} : { next }),
+                    })),
+                  ),
           }),
         );
       }),
