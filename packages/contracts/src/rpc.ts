@@ -296,12 +296,6 @@ import {
   PullRequestUpdateInput,
 } from "./pullRequest.ts";
 import {
-  RetivowAttentionError,
-  RetivowSetThreadAttentionInput,
-  RetivowThreadAttentionEntry,
-  RetivowThreadAttentionSnapshot,
-} from "./retivow.ts";
-import {
   RelayClientInstallFailedError,
   RelayClientInstallProgressEventSchema,
   RelayClientStatusSchema,
@@ -688,8 +682,6 @@ export const WS_METHODS = {
   serverRefreshUsageRates: "server.refreshUsageRates",
 
   workflowsSubscribe: "workflows.subscribe",
-  retivowAttentionSet: "retivow.attention.set",
-  retivowAttentionSubscribe: "retivow.attention.subscribe",
   workflowsCounts: "workflows.counts",
   workflowsGet: "workflows.get",
   workflowsAbout: "workflows.about",
@@ -2558,19 +2550,6 @@ const WsWorkflowsSubscribeRpc = Rpc.make(WS_METHODS.workflowsSubscribe, {
   stream: true,
 });
 
-const WsRetivowAttentionSetRpc = Rpc.make(WS_METHODS.retivowAttentionSet, {
-  payload: RetivowSetThreadAttentionInput,
-  success: RetivowThreadAttentionEntry,
-  error: Schema.Union([RetivowAttentionError, EnvironmentAuthorizationError]),
-});
-
-const WsRetivowAttentionSubscribeRpc = Rpc.make(WS_METHODS.retivowAttentionSubscribe, {
-  payload: Schema.Struct({}),
-  success: RetivowThreadAttentionSnapshot,
-  error: EnvironmentAuthorizationError,
-  stream: true,
-});
-
 const WsWorkflowsCountsRpc = Rpc.make(WS_METHODS.workflowsCounts, {
   payload: WorkflowRunsSubscribeInput,
   success: WorkflowCounts,
@@ -2991,6 +2970,4 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
-  WsRetivowAttentionSetRpc,
-  WsRetivowAttentionSubscribeRpc,
 ).middleware(RpcScopeAuthorization);
