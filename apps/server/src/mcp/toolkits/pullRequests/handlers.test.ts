@@ -161,6 +161,7 @@ interface HarnessOptions {
   readonly projects?: ReadonlyArray<OrchestrationProjectShell>;
   readonly pullRequests?: Partial<PullRequestService.PullRequestService["Service"]>;
   readonly git?: Partial<GitManager.GitManager["Service"]>;
+  readonly settings?: Parameters<typeof ServerSettings.layerTest>[0];
   readonly managedPolicy?: Parameters<typeof ServerSettings.layerTest>[1];
 }
 
@@ -307,7 +308,7 @@ const makeHarness = Effect.fn("makePullRequestsToolkitHarness")(function* (
       }),
     ),
     NodeServices.layer,
-    ServerSettings.layerTest({}, options.managedPolicy),
+    ServerSettings.layerTest(options.settings ?? {}, options.managedPolicy),
     Layer.succeed(
       ThreadManagement.ThreadManagementService,
       ThreadManagement.ThreadManagementService.of({
@@ -1230,6 +1231,38 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
           },
         ]);
       }),
+    );
+
+    it.effect(
+      "pull_request_merge reports post-merge visibility for both auto-settle on and off",
+      () =>
+        Effect.gen(function* () {
+          const mergedPr: Partial<PullRequestService.PullRequestService["Service"]> = {
+            runAction: () => Effect.succeed({} as never),
+            summary: () => Effect.succeed({ state: "merged" } as never),
+          };
+          const withAutoSettleOn = yield* makeHarness({
+            thread: branchThread,
+            settings: { sidebarAutoSettleOnMerge: true },
+            pullRequests: mergedPr,
+          });
+          const onResult = yield* withAutoSettleOn.call("pull_request_merge", {
+            expectedHeadSha: "abc123",
+          });
+          expect(onResult.next).toContain("Auto-settle on merge is enabled");
+          expect(onResult.next).toContain("automatically settled");
+
+          const withAutoSettleOff = yield* makeHarness({
+            thread: branchThread,
+            settings: { sidebarAutoSettleOnMerge: false },
+            pullRequests: mergedPr,
+          });
+          const offResult = yield* withAutoSettleOff.call("pull_request_merge", {
+            expectedHeadSha: "abc123",
+          });
+          expect(offResult.next).toContain("Auto-settle on merge is disabled");
+          expect(offResult.next).toContain("appear in Active");
+        }),
     );
 
     it.effect("a stack merge pins every open layer up to the PR", () =>
