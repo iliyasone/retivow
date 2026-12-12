@@ -2,7 +2,7 @@
  * Hidden orchestrator thread (retivow): filtered from clients while hidden,
  * surfaced with one message on top of Active when needed, and hidden again on settle or hide.
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off - ids for server-authored events.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- ids for server-authored events.
 import * as NodeCrypto from "node:crypto";
 
 import {
