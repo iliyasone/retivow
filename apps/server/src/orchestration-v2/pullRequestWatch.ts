@@ -686,6 +686,7 @@ export function pullRequestWatchEndMessage(input: {
   readonly number: number;
   readonly url: string;
   readonly detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy">;
+  readonly postMergeNote?: string | undefined;
 }): { readonly text: string; readonly notification: OrchestrationV2Notification } {
   const { detail } = input;
   const merged = detail.state === "merged";
@@ -696,11 +697,12 @@ export function pullRequestWatchEndMessage(input: {
         detail.mergeCommitSha ? ` as ${detail.mergeCommitSha.slice(0, 7)}` : "",
       ].join("")
     : "was closed without merging";
+  const closing = merged && input.postMergeNote !== undefined ? input.postMergeNote : PULL_REQUEST_ENDED_CLOSING;
   return {
     text: `${[
       `Pull request #${input.number} (${input.url}) ${how}, so T3 Code stopped watching it.`,
       ...(merged ? [] : ["If it is reopened, call watch_pull_request to watch it again."]),
-    ].join(" ")}\n\n${PULL_REQUEST_ENDED_CLOSING}`,
+    ].join(" ")}\n\n${closing}`,
     notification: {
       source: { kind: "monitor" },
       outcome: merged ? "completed" : "updated",

@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import { effectiveSnoozeUntilIso } from "../retivow/threadVisibility.ts";
 import * as PullRequestService from "./PullRequestService.ts";
 import {
   namesPullRequest,
@@ -266,10 +267,9 @@ const make = Effect.gen(function* () {
       ),
     );
     const now = yield* DateTime.now;
-    const snoozedUntil =
-      !watching && after.snoozedUntil != null && DateTime.isGreaterThan(after.snoozedUntil, now)
-        ? DateTime.formatIso(after.snoozedUntil)
-        : undefined;
+    const snoozedUntil = !watching
+      ? (effectiveSnoozeUntilIso(after, DateTime.toEpochMillis(now)) ?? undefined)
+      : undefined;
     return {
       ...target,
       watching: watchedLink(after)?.watch !== undefined,

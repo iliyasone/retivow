@@ -47,6 +47,7 @@ import * as Stream from "effect/Stream";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import { retivowThreadVisibilityContext } from "../retivow/threadVisibility.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import { ThreadViewers } from "./ThreadViewers.ts";
@@ -2769,10 +2770,18 @@ export const layer: Layer.Layer<
           (providerEventFiber) =>
             Effect.gen(function* () {
               yield* touchMcpCredential;
-              const appContext = yield* McpAppModelContext.forProvider(
+              const mcpAppContext = yield* McpAppModelContext.forProvider(
                 mcpAppModelContext,
                 input.run.threadId,
               );
+              const visibilityContext = retivowThreadVisibilityContext(
+                input.appThread,
+                DateTime.toEpochMillis(yield* DateTime.now),
+              );
+              const appContext =
+                visibilityContext === undefined
+                  ? mcpAppContext
+                  : [...mcpAppContext, visibilityContext];
               // Ingestion can settle the run during the context read. A failed
               // ownership read fails the start below.
               const shouldStart =
