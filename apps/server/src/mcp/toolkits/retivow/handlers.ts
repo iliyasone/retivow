@@ -16,14 +16,13 @@ export const layer = McpToolAccess.toLayer(
     const orchestrator: Effect.Effect<
       HiddenOrchestrator.HiddenOrchestrator["Service"],
       OrchestratorMcpFailure
-    > = Effect.fromOption(found).pipe(
-      Effect.mapError(
-        () =>
-          new OrchestratorMcpFailure({
-            code: "orchestration_error",
-            message: "The hidden orchestrator is not running on this server.",
-          }),
-      ),
+    > = Effect.fromOption(
+      found,
+      () =>
+        new OrchestratorMcpFailure({
+          code: "orchestration_error",
+          message: "The hidden orchestrator is not running on this server.",
+        }),
     );
     return {
       retivow_orchestrator_speak: McpToolAccess.writes(

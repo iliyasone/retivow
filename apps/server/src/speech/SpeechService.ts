@@ -906,6 +906,7 @@ const make = Effect.gen(function* () {
   const openExternalStream = Effect.fnUntraced(function* (
     engine: ExternalSpeech.ExternalSpeech["Service"],
     options: SpeechTranscriptionOptions,
+    wire: SpeechStreamWire,
   ) {
     const operation = "streaming transcription";
     const stream = yield* Effect.acquireRelease(
@@ -923,24 +924,23 @@ const make = Effect.gen(function* () {
           opened.close();
         }),
     );
-    let byteLength = 0;
     let finished = false;
     const externalStream: SpeechStream = {
       feed: (bytes: Uint8Array) =>
         Effect.try({
           try: () => {
             if (finished) throw new Error("Speech stream is finished.");
-            if (
-              bytes.byteLength > SPEECH_STREAM_MAX_CHUNK_BYTES ||
-              byteLength + bytes.byteLength > MAX_SPEECH_BYTES
-            )
+            if (bytes.byteLength > SPEECH_STREAM_MAX_CHUNK_BYTES)
               throw new SpeechInvalidAudioError({
                 byteLength: bytes.byteLength,
                 message: "Speech stream audio limit exceeded.",
               });
-            decodeSpeechPcm(bytes);
-            byteLength += bytes.byteLength;
-            return stream.feed(bytes);
+            const pcm = decodeSpeechPcm(bytes, wire.audioEncoding);
+            const float32Bytes =
+              wire.audioEncoding === "float32"
+                ? bytes
+                : new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
+            return stream.feed(float32Bytes);
           },
           catch: (cause) => speechError(operation, cause),
         }),
@@ -961,7 +961,8 @@ const make = Effect.gen(function* () {
   ) {
     const operation = "streaming transcription";
     yield* requireSupported;
-    if (externalEngine !== undefined) return yield* openExternalStream(externalEngine, options);
+    if (externalEngine !== undefined)
+      return yield* openExternalStream(externalEngine, options, wire);
     const released = Promise.withResolvers<void>();
     // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Stream cancellation must abort native work independently of the caller fiber.
     const controller = new AbortController();

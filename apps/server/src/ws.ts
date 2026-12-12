@@ -2871,14 +2871,12 @@ export const layerWsRpc = (
               threadManagement.readShellSnapshot({ location: "active", threadIds }),
             latestSequence: applicationEvents.latestApplicationSequence,
           }).pipe(
-            Effect.flatMap((page) =>
-              Effect.map(orchestratorVisibilityOrEmpty, (visibility) => ({
-                ...page,
-                threads: HiddenOrchestrator.withoutHiddenOrchestrator(page.threads, visibility),
-                ...(input.compactShell === true ? { compactShell: true as const } : {}),
-                ...(input.compactIds === true ? { idTable: true as const } : {}),
-              })),
-            ),
+            Effect.zipWith(orchestratorVisibilityOrEmpty, (page, visibility) => ({
+              ...page,
+              threads: HiddenOrchestrator.withoutHiddenOrchestrator(page.threads, visibility),
+              ...(input.compactShell === true ? { compactShell: true as const } : {}),
+              ...(input.compactIds === true ? { idTable: true as const } : {}),
+            })),
             Effect.mapError(
               (cause) =>
                 new OrchestrationV2GetShellSnapshotError({
