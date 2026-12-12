@@ -44,7 +44,9 @@ import {
   PullRequestProviderError,
 } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import { retivowPostMergeVisibilityNext } from "../retivow/threadVisibility.ts";
 import { forkParked } from "../serverActivation.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
@@ -280,6 +282,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
 ) {
   const engine = yield* Orchestrator.OrchestratorV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const serverSettings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
   const random = yield* SecureRandom.SecureRandom;
   const bootedAt = yield* Clock.currentTimeMillis;
   const lives = new Map<string, WatchLife>();
@@ -589,24 +592,55 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     );
   });
 
+  const postMergeNoteFor = Effect.fn("PullRequestWatchReactor.postMergeNoteFor")(function* (
+    target: WatchTarget,
+    mergedAt: string | null | undefined,
+  ) {
+    if (Option.isNone(serverSettings)) return undefined;
+    const settings = yield* serverSettings.value.getSettings.pipe(Effect.orElseSucceed(() => null));
+    if (settings === null) return undefined;
+    const shell = yield* engine
+      .getThreadShell(target.thread.id)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell === null) return undefined;
+    const nowMs = yield* Clock.currentTimeMillis;
+    return retivowPostMergeVisibilityNext({
+      thread: shell,
+      settings,
+      nowMs,
+      mergedPullRequest: target.link,
+      mergedAt: mergedAt ?? target.link.snapshot?.mergedAt ?? null,
+      watchWakeClearsSettledOverride: true,
+    });
+  });
+
   const finished = (
     groupKey: string,
     target: WatchTarget,
-    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy">,
+    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy"> & {
+      readonly mergedAt?: string | null | undefined;
+    },
   ) => {
     const reason = detail.state === "merged" ? "merged" : "closed";
     return endedByAgent(target)
       ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
-      : hold({
-          groupKey,
-          target,
-          next: null,
-          wake: pullRequestWatchEndMessage({
-            number: target.link.number,
-            url: target.link.url,
-            detail,
-          }),
-          reason,
+      : Effect.gen(function* () {
+          const postMergeNote =
+            detail.state === "merged"
+              ? yield* postMergeNoteFor(target, detail.mergedAt)
+              : undefined;
+          yield* hold({
+            groupKey,
+            target,
+            next: null,
+            wake: pullRequestWatchEndMessage({
+              number: target.link.number,
+              url: target.link.url,
+              detail,
+              ...(postMergeNote === undefined ? {} : { postMergeNote }),
+            }),
+            reason,
+          });
         });
   };
 
