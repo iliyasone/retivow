@@ -801,12 +801,17 @@ const make = Effect.gen(function* () {
   const transcribe: SpeechService["Service"]["transcribe"] = Effect.fn("SpeechService.transcribe")(
     function* (pcmBytes, options, encoding = "float32") {
       if (externalEngine !== undefined) {
-        yield* Effect.try({
+        const pcm = yield* Effect.try({
           try: () => decodeSpeechPcm(pcmBytes, encoding),
           catch: (cause) => speechError("transcription", cause),
         });
+        if (pcm.length === 0) return "";
+        const float32Bytes =
+          encoding === "float32"
+            ? pcmBytes
+            : new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength);
         activeTranscriptions += 1;
-        return yield* externalEngine.transcribe(pcmBytes, options).pipe(
+        return yield* externalEngine.transcribe(float32Bytes, options).pipe(
           Effect.mapError(
             (cause) => new SpeechOperationError({ operation: "transcription", cause }),
           ),
