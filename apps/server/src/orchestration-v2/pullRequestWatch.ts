@@ -697,7 +697,8 @@ export function pullRequestWatchEndMessage(input: {
         detail.mergeCommitSha ? ` as ${detail.mergeCommitSha.slice(0, 7)}` : "",
       ].join("")
     : "was closed without merging";
-  const closing = merged && input.postMergeNote !== undefined ? input.postMergeNote : PULL_REQUEST_ENDED_CLOSING;
+  const closing =
+    merged && input.postMergeNote !== undefined ? input.postMergeNote : PULL_REQUEST_ENDED_CLOSING;
   return {
     text: `${[
       `Pull request #${input.number} (${input.url}) ${how}, so T3 Code stopped watching it.`,

@@ -1,9 +1,9 @@
-import {
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ThreadShell,
-  type ServerSettings,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
 

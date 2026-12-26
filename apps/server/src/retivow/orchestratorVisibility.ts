@@ -5,7 +5,7 @@
 import type {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 /** Orchestrator thread id → whether it is surfaced. */
 export type OrchestratorVisibility = ReadonlyMap<string, boolean>;

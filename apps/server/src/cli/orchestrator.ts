@@ -2,12 +2,14 @@
  * `t3 orchestrator` (retivow): surface, hide and inspect the hidden orchestrator of the running
  * server. It calls the same MCP tools the orchestrator's own agent has.
  */
-import { MessageId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Argument from "effect/cli/Argument";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag } from "effect/cli";
 
 import { HiddenOrchestratorStatus } from "../retivow/HiddenOrchestrator.ts";
 import { projectLocationFlags } from "./config.ts";

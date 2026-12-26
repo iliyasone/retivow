@@ -1822,37 +1822,36 @@ const make = Effect.gen(function* () {
             }) ?? PULL_REQUEST_ENDED_CLOSING
           );
         });
-        const mergeResult = (state: PullRequestState, mergedAt?: string | null) =>
-          state === "merged"
-            ? postMergeNext(mergedAt).pipe(
-                Effect.map((next) => ({
-                  ...identityOf(target),
-                  state,
-                  next,
-                })),
-              )
-            : Effect.succeed({ ...identityOf(target), state });
+        const mergeResult = Effect.fn("PullRequestsToolkit.mergeResult")(function* (
+          state: PullRequestState,
+          mergedAt?: string | null,
+        ) {
+          if (state !== "merged") return { ...identityOf(target), state };
+          const next = yield* postMergeNext(mergedAt);
+          return { ...identityOf(target), state, next };
+        });
         if (summary?.state === "merged") return yield* mergeResult(summary.state, summary.mergedAt);
         // The host has acted by now, so a failed read is not a failed merge: an error here
         // would invite a second merge.
         return yield* pullRequests.summary({ ...ref, allowStale: false }).pipe(
           Effect.matchEffect({
             onSuccess: (after) => mergeResult(after.state, after.mergedAt),
-            onFailure: (error) =>
-              input.auto === true
-                ? Effect.succeed({
-                    ...identityOf(target),
-                    state: null,
-                    note: `Auto-merge is on, but reading the PR afterwards failed: ${error.message} Do not enable it again. pull_request_read shows its state.`,
-                  })
-                : postMergeNext().pipe(
-                    Effect.map((next) => ({
-                      ...identityOf(target),
-                      state: null,
-                      note: `The host accepted the merge, but reading the PR afterwards failed: ${error.message} Do not merge again. pull_request_read shows its state.`,
-                      next,
-                    })),
-                  ),
+            onFailure: Effect.fn("PullRequestsToolkit.mergeReadFailure")(function* (error) {
+              if (input.auto === true) {
+                return {
+                  ...identityOf(target),
+                  state: null,
+                  note: `Auto-merge is on, but reading the PR afterwards failed: ${error.message} Do not enable it again. pull_request_read shows its state.`,
+                };
+              }
+              const next = yield* postMergeNext();
+              return {
+                ...identityOf(target),
+                state: null,
+                note: `The host accepted the merge, but reading the PR afterwards failed: ${error.message} Do not merge again. pull_request_read shows its state.`,
+                next,
+              };
+            }),
           }),
         );
       }),
