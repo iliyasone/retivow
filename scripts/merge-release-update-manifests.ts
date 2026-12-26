@@ -43,6 +43,7 @@ function pairArchitectures(
 
 function planReleaseUpdateManifestMerges(
   fileNames: ReadonlyArray<string>,
+  options?: { readonly includeMac?: boolean },
 ): ReadonlyArray<ReleaseUpdateManifestMerge> {
   const macArm64 = new Map<string, string>();
   const macX64 = new Map<string, string>();
@@ -70,15 +71,18 @@ function planReleaseUpdateManifestMerges(
 
   // electron-builder names the macOS arm64 manifest without an arch suffix,
   // so the merged macOS feed keeps that name; Windows gets `<channel>.yml`.
+  const includeMac = options?.includeMac ?? true;
   return [
-    ...pairArchitectures("macOS", macArm64, macX64).map(
-      ({ arm64, x64 }): ReleaseUpdateManifestMerge => ({
-        platform: "mac",
-        primary: arm64,
-        secondary: x64,
-        output: arm64,
-      }),
-    ),
+    ...(includeMac
+      ? pairArchitectures("macOS", macArm64, macX64).map(
+          ({ arm64, x64 }): ReleaseUpdateManifestMerge => ({
+            platform: "mac",
+            primary: arm64,
+            secondary: x64,
+            output: arm64,
+          }),
+        )
+      : []),
     ...pairArchitectures("Windows", winArm64, winX64).map(
       ({ channel, arm64, x64 }): ReleaseUpdateManifestMerge => ({
         platform: "win",
@@ -91,11 +95,14 @@ function planReleaseUpdateManifestMerges(
 }
 
 export const mergeReleaseUpdateManifestFiles = Effect.fn("mergeReleaseUpdateManifestFiles")(
-  function* (releaseAssetsDirArg: string) {
+  function* (releaseAssetsDirArg: string, options?: { readonly includeMac?: boolean }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const releaseAssetsDir = path.resolve(releaseAssetsDirArg);
-    const plans = planReleaseUpdateManifestMerges(yield* fs.readDirectory(releaseAssetsDir));
+    const plans = planReleaseUpdateManifestMerges(
+      yield* fs.readDirectory(releaseAssetsDir),
+      options,
+    );
 
     yield* Effect.forEach(
       plans,

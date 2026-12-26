@@ -658,7 +658,9 @@ jobs:
           import * as Effect from "effect/Effect";
           import { mergeReleaseUpdateManifestFiles } from "./merge-release-update-manifests.ts";
           NodeRuntime.runMain(
-            mergeReleaseUpdateManifestFiles(process.argv[2]).pipe(Effect.provide(NodeServices.layer)),
+            mergeReleaseUpdateManifestFiles(process.argv[2], {
+              includeMac: process.env.ENABLE_MACOS_DESKTOP === "true",
+            }).pipe(Effect.provide(NodeServices.layer)),
           );
           EOF
 
@@ -682,7 +684,7 @@ jobs:
   desktop_mac_arm64:
     name: Desktop macOS arm64
     needs: [preflight, relay_public_config]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' }}
+    if: ${{ vars.ENABLE_MACOS_DESKTOP == 'true' && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
     secrets: inherit
     with:
@@ -708,7 +710,7 @@ jobs:
   desktop_mac_x64:
     name: Desktop macOS x64
     needs: [preflight, relay_public_config]
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' }}
+    if: ${{ vars.ENABLE_MACOS_DESKTOP == 'true' && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' }}
     uses: ./.github/workflows/release-desktop.yml
     secrets: inherit
     with:
@@ -993,7 +995,7 @@ jobs:
         desktop_win_arm64,
         nitro_android,
       ]
-    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success' && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
+    if: ${{ !failure() && !cancelled() && needs.preflight.result == 'success' && needs.relay_public_config.result == 'success' && needs.build_bundle.result == 'success' && needs.quality.result == 'success' && needs.test.result == 'success' && needs.test_web.result == 'success' && needs.test_server.result == 'success' && (vars.ENABLE_MACOS_DESKTOP != 'true' || (needs.desktop_mac_arm64.result == 'success' && needs.desktop_mac_x64.result == 'success')) && needs.desktop_linux_x64.result == 'success' && needs.desktop_linux_arm64.result == 'success' && needs.desktop_win_x64.result == 'success' && needs.desktop_win_arm64.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -1119,6 +1121,8 @@ jobs:
       # merging it, so a successful release can never strand one architecture.
       - name: Merge desktop updater manifests
         if: needs.preflight.outputs.release_channel != 'preview'
+        env:
+          ENABLE_MACOS_DESKTOP: ${{ vars.ENABLE_MACOS_DESKTOP }}
         run: node "$RUNNER_TEMP/merge-manifests/merge-manifests.mjs" release-assets
 
       # Updater manifests and blockmaps are what electron-updater consumes.
@@ -1131,13 +1135,24 @@ jobs:
         run: |
           {
             echo 'files<<EOF'
-            printf 'release-assets/Retivow-*%s\n' \
-              {arm64,x64}.{dmg,zip,exe} {arm64,x86_64}.AppImage {arm64,amd64}.deb
-            printf 'release-assets/t3-*%s\n' \
-              -{darwin-arm64,linux-arm64,linux-x64}.tar.gz -win32-{arm64,x64}.zip
+            if [[ "${{ vars.ENABLE_MACOS_DESKTOP }}" == "true" ]]; then
+              printf 'release-assets/Retivow-*%s\n' \
+                {arm64,x64}.{dmg,zip,exe} {arm64,x86_64}.AppImage {arm64,amd64}.deb
+              printf 'release-assets/t3-*%s\n' \
+                -{darwin-arm64,linux-arm64,linux-x64}.tar.gz -win32-{arm64,x64}.zip
+            else
+              printf 'release-assets/Retivow-*%s\n' \
+                {arm64,x64}.exe {arm64,x86_64}.AppImage {arm64,amd64}.deb
+              printf 'release-assets/t3-*%s\n' \
+                -{linux-arm64,linux-x64}.tar.gz -win32-{arm64,x64}.zip
+            fi
             if [[ "${{ needs.preflight.outputs.release_channel }}" != "preview" ]]; then
-              printf 'release-assets/Retivow-*%s.blockmap\n' {arm64,x64}.{dmg,zip,exe}
-              # The merge above requires the macOS and Windows manifests.
+              if [[ "${{ vars.ENABLE_MACOS_DESKTOP }}" == "true" ]]; then
+                printf 'release-assets/Retivow-*%s.blockmap\n' {arm64,x64}.{dmg,zip,exe}
+              else
+                printf 'release-assets/Retivow-*%s.blockmap\n' {arm64,x64}.exe
+              fi
+              # The merge above requires the Windows (and when enabled, macOS) manifests.
               printf 'release-assets/*%s.yml\n' '' -linux -linux-arm64
             fi
             # A failed or timed-out fetch can leave partial bytes, so list the APK
